@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "case_id": "sound-barrier-v1",
+  "build": 104319,
+  "maximum_bonus": 750.0,
+  "close_distance": 4.0,
+  "outside_distance": 45.0,
+  "radius": 30.0,
+  "duration_seconds": 6.0,
+  "recipient_filter": {
+    "$": "STUConfigVarFilter",
+    "m_66747E7D": 4,
+    "m_89831602": 0,
+    "m_84065FD1": 1,
+    "m_8B2A4DF3": {"$": "STU_357DABBB", "m_7D7C86A1": "0x0D600000000006AD"}
+  },
+  "source": "Synthetic cast in the Practice Range with an allied player and bot, a distant ally, and a nearby enemy."
+}

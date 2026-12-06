@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "case_id": "targeted-orb-retarget.synthetic.v1",
+  "build": 104319,
+  "evidence": "synthetic-rust-prepared",
+  "source": "Synthetic five-player Practice Range replay through authored Harmony and Discord StateScript graphs.",
+  "players": [
+    {
+      "hero": "Zenyatta",
+      "team": 0
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 0,
+      "damage": 100
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 0,
+      "damage": 100
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 1
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 1
+    }
+  ],
+  "casts": [
+    {
+      "frame": 85,
+      "orb": "Harmony",
+      "target": 1
+    },
+    {
+      "frame": 175,
+      "orb": "Harmony",
+      "target": 2
+    },
+    {
+      "frame": 255,
+      "orb": "Discord",
+      "target": 3
+    },
+    {
+      "frame": 335,
+      "orb": "Discord",
+      "target": 4
+    },
+    {
+      "frame": 590,
+      "orb": "Harmony",
+      "target": 1
+    },
+    {
+      "frame": 670,
+      "orb": "Discord",
+      "target": 3
+    }
+  ],
+  "checks": [
+    "Both initially attached orbs can transfer to a different eligible recipient while the prior attachment is active.",
+    "After Harmony transfers, its prior ally stops receiving healing and the new ally gains health.",
+    "The authored client-subgraph controller remains active in owner projection after each cast.",
+    "Availability inputs remain true, the cooldown remains zero, and no cast-priority binding survives the transfer.",
+    "Client-owned target and indicator variables are not overwritten by authoritative replication."
+  ],
+  "original_client_acceptance": [
+    "After attaching Harmony, aim at the second ally and verify its target marker appears before casting again.",
+    "Repeat Discord with two enemies.",
+    "Verify the previous recipient loses the orb, the new recipient receives it, and markers continue to follow subsequent eligible targets."
+  ],
+  "status": "Server target transfer verified before production changes. The reported original-client marker regression remains under investigation.",
+  "charged_volley_control": {
+    "hold_from_frame": 430,
+    "release_frame": 560,
+    "expected_orbs": 5,
+    "purpose": "Re-target after acknowledged owner H1 firing context has been released, including casting inputs 33 and 1593."
+  }
+}

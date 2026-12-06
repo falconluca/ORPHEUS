@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "case_id": "orisa.supercharger-mechanical-aura.v1",
+  "target_build": 104319,
+  "scope": "Prepared original authored Supercharger device, caster and allied bot recipient. Synthetic20-damage contact probes measure the room modifier; rendering and unresolved F787 boost attribution remain separate.",
+  "frames": [
+    80,
+    180,
+    240,
+    300,
+    380
+  ],
+  "expected_damage": [
+    20,
+    30,
+    20,
+    30,
+    20
+  ],
+  "actions": {
+    "cast_frame": 85,
+    "move_recipient_outside": 200,
+    "restore_recipient": 260,
+    "destroy_device": 320
+  },
+  "credit_status": "Open: native F787 context for a status mounted on a recipient has not been established; no caster identity is fabricated."
+}

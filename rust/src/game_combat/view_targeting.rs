@@ -2,7 +2,7 @@
 
 use serde_json::Value as Json;
 
-use super::RoomSpatialFrame;
+use super::{RoomSpatialFrame, script_requests::ActorHealthSnapshot};
 use crate::{
     contact_triangle::closest_segments,
     game_hitscan::{TargetPose, direction_for_angles},
@@ -84,7 +84,10 @@ impl Camera {
         let surface = if gap > pose.radius {
             along(point, delta(axis, point), pose.radius / gap)
         } else {
-            point
+            // The aim axis already intersects the capsule. Its closest point
+            // is inside the target, so its cone error is zero; the capsule's
+            // centre can lie outside a narrow cone at short range.
+            axis
         };
         let direction = delta(surface, self.origin);
         dot(direction, self.forward) >= norm(direction) * cosine
@@ -102,6 +105,7 @@ fn delta(a: Vec3, b: Vec3) -> Vec3 {
 enum Metric {
     Screen,
     Distance,
+    MissingHealth,
 }
 
 struct Score {
@@ -122,18 +126,17 @@ impl Score {
             return None;
         }
         let config = &row["m_84E5DE4E"];
-        if !config
-            .as_object()?
-            .keys()
-            .all(|field| matches!(field.as_str(), "$" | "m_ABC68B33" | "m_2AFC083F"))
+        let (metric, minimum_field, maximum_field) = match config["$"].as_str()? {
+            "STU_2FD4C482" => (Metric::Screen, "m_ABC68B33", "m_2AFC083F"),
+            "STU_AD7331B0" => (Metric::Distance, "m_ABC68B33", "m_2AFC083F"),
+            "STU_153DF0E5" => (Metric::MissingHealth, "m_9EAAA93E", "m_66B151A2"),
+            _ => return None,
+        };
+        if !config.as_object()?.keys().all(|field|
+            field == "$" || field == minimum_field || field == maximum_field)
         {
             return None;
         }
-        let metric = match config["$"].as_str()? {
-            "STU_2FD4C482" => Metric::Screen,
-            "STU_AD7331B0" => Metric::Distance,
-            _ => return None,
-        };
         let number = |config: &Json| {
             if !config
                 .as_object()?
@@ -149,10 +152,10 @@ impl Score {
                 _ => None,
             }
         };
-        let minimum = number(&config["m_ABC68B33"])?;
-        let span = number(&config["m_2AFC083F"])? - minimum;
+        let minimum = number(&config[minimum_field])?;
+        let span = number(&config[maximum_field])? - minimum;
         let weight = number(&row["m_weight"])?;
-        (span.is_finite() && span > 0.0 && weight >= 0.0).then_some(Self {
+        (span.is_finite() && span > 0.0 && weight.is_finite()).then_some(Self {
             metric,
             minimum,
             span,
@@ -160,10 +163,17 @@ impl Score {
         })
     }
 
-    fn evaluate(&self, camera: &Camera, pose: TargetPose) -> f64 {
+    fn evaluate(&self, camera: &Camera, pose: TargetPose, health: Option<ActorHealthSnapshot>) -> f64 {
         let value = match self.metric {
             Metric::Screen => camera.screen_distance(pose),
             Metric::Distance => norm(delta(pose.feet, camera.origin)),
+            Metric::MissingHealth => {
+                // 104319 C9885F: component51 virtual58(max)-virtual48(current).
+                // An actor lacking this component receives the native100-point
+                // penalty, independently of the authored signed weight.
+                let Some(health) = health else { return 100.0; };
+                health.max_total - health.total
+            }
         };
         ((value - self.minimum) / self.span).clamp(0.0, 1.0) * self.weight
     }
@@ -174,10 +184,22 @@ impl RoomSpatialFrame {
         if let Some(empty) = self.empty_view_targets(query) {
             return Some(empty);
         }
-        let profile = query.sight?;
-        let (feet, angles) = self.actor_pose(query.source)?;
-        let eye = self.actor_eye_position(query.source)?;
-        let camera = Camera::new(feet, eye, angles, query.offset);
+        let camera = if let Some(heading) = query.eye_heading {
+            let yaw = (heading * (65_536.0 / 360.0)).round() as i32;
+            let pitch = if let Some(pitch) = query.eye_pitch {
+                (pitch * (65_536.0 / 360.0)).round() as i32
+            } else if query.profile != 0 {
+                self.actor_pose(query.source)?.1[1]
+            } else {
+                0
+            };
+            Camera::new(query.offset, query.offset, [yaw, pitch], [0.0; 3])
+        } else {
+            query.sight?;
+            let (feet, angles) = self.actor_pose(query.source)?;
+            let eye = self.actor_eye_position(query.source)?;
+            Camera::new(feet, eye, angles, query.offset)
+        };
         if !camera.origin.into_iter().all(f64::is_finite) {
             return None;
         }
@@ -189,9 +211,8 @@ impl RoomSpatialFrame {
         let [any, all, exclude] = query.masks;
         let cosine = (query.aperture.to_radians() * 0.5).cos();
         let mut ranked = Vec::new();
-        // The view tracker body filter selects participating player bodies.
-        // Bots may still occlude a sight sample when the supplied profile admits them.
-        for &entity in self.player_wires.values() {
+        for candidate in &self.candidates {
+            let entity = candidate.entity;
             if entity == query.source {
                 continue;
             }
@@ -203,14 +224,17 @@ impl RoomSpatialFrame {
                 continue;
             }
             let pose = self.view_capsule(entity)?;
-            if !camera.contains(pose, query.range, cosine)
-                || !self.view_visible(camera.origin, query.source, entity, pose, profile)?
-            {
+            if !camera.contains(pose, query.range, cosine) {
                 continue;
+            }
+            if let Some(profile) = query.sight {
+                if !self.view_visible(camera.origin, query.source, entity, pose, profile)? {
+                    continue;
+                }
             }
             let score: f64 = scoring
                 .iter()
-                .map(|term| term.evaluate(&camera, pose))
+                .map(|term| term.evaluate(&camera, pose, target.health_snapshot))
                 .sum();
             if !score.is_finite() {
                 return None;
@@ -284,6 +308,40 @@ impl RoomSpatialFrame {
             }
         }
         Some(false)
+    }
+}
+
+// Replay only received actor transforms and flags through the production
+// geometry. Collision shapes remain authored metadata, not target eligibility.
+#[cfg(test)]
+impl RoomSpatialFrame {
+    pub(crate) fn marker_peer_frame_for_test(&self,
+        poses:&std::collections::BTreeMap<u32,(Vec3,[i32;2])>,
+        flags:&std::collections::BTreeMap<u32,u64>)->Self {
+        let mut peer=self.clone();
+        peer.candidates.retain(|candidate|poses.contains_key(&candidate.entity)&&flags.contains_key(&candidate.entity));
+        for target in peer.script_targets.values_mut(){target.candidate_index=None;}
+        for (index,candidate) in peer.candidates.iter_mut().enumerate() {
+            let (position,angles)=poses[&candidate.entity];candidate.position=position;
+            let target=peer.script_targets.get_mut(&candidate.entity).unwrap();
+            if let Some(eye)=&mut target.eye_position {for axis in 0..3 {eye[axis]+=position[axis]-target.position[axis];}}
+            target.position=position;target.angles=angles;target.filter_flags=flags.get(&candidate.entity).copied();
+            target.candidate_index=Some(index);
+            if let Some(capsule)=peer.actor_capsules.as_mut().and_then(|map|map.get_mut(&candidate.entity)){capsule.feet=position;}
+        }
+        peer
+    }
+
+    pub(crate) fn marker_geometry_for_test(&self,query:&ViewTargetQuery<'_>,entity:u32)->Option<(bool,bool,Option<bool>)> {
+        let heading=query.eye_heading?;
+        let yaw=(heading*(65536./360.)).round()as i32;
+        let pitch=(query.eye_pitch.unwrap_or(0.)*(65536./360.)).round()as i32;
+        let camera=Camera::new(query.offset,query.offset,[yaw,pitch],[0.;3]);
+        let pose=self.view_capsule(entity)?;let [feet,head]=pose.segment();
+        let within_range=segment_distance(camera.origin,feet,head)<=query.range+pose.radius;
+        let within_cone=camera.contains(pose,query.range,(query.aperture.to_radians()*0.5).cos());
+        let visible=query.sight.and_then(|profile|self.view_visible(camera.origin,query.source,entity,pose,profile));
+        Some((within_range,within_cone,visible))
     }
 }
 

@@ -20,6 +20,7 @@ struct Case {
     graph: u32,
     server_only: bool,
     player_stats_available: Option<bool>,
+    player_stats_service_available: Option<bool>,
     local_combat_available: Option<bool>,
     fields: serde_json::Map<String, Json>,
     expected_admission: bool,
@@ -67,7 +68,25 @@ impl World for StatWorld {
         None
     }
 
-    fn entity_variable(&mut self, _entity: u32, _id: u32) -> Option<Value> {
+    fn entity_variable(&mut self, _entity: u32, id: u32) -> Option<Value> {
+        assert!(
+            ![172, 273, 901].contains(&id),
+            "an absent stats sink must leave the target dormant"
+        );
+        None
+    }
+
+    fn related_entity(
+        &mut self,
+        _: Site,
+        relation: script_expr::EntityRelation,
+        _: u32,
+    ) -> Option<u32> {
+        assert_ne!(
+            relation,
+            script_expr::EntityRelation::Participant,
+            "an absent stats sink must leave the participant query dormant"
+        );
         None
     }
 }
@@ -120,7 +139,7 @@ fn stat_state_fallback_requires_known_player_stat_absence() {
             graph: case.graph,
             node: 1,
             player_stats_available: case.player_stats_available,
-            player_stats_service_available: None,
+            player_stats_service_available: case.player_stats_service_available,
             local_combat_available: case.local_combat_available,
         };
         let mut component = Component::start(
@@ -192,6 +211,7 @@ struct ActionContract {
 struct ActionCase {
     name: String,
     graph: u32,
+    server_only: Option<bool>,
     player_stats_available: Option<bool>,
     player_stats_service_available: Option<bool>,
     linked: bool,
@@ -219,7 +239,7 @@ fn track_stat_action_preserves_caller_and_transition_result_without_player_stats
         });
         fields.as_object_mut().unwrap().extend(case.fields.clone());
         let mut action = node(2, ACTION_CLASS, None, fields);
-        action["server_only"] = json!(true);
+        action["server_only"] = json!(case.server_only.unwrap_or(true));
         action["fields"]["m_ADEB6E05"] = json!(1);
         let fixture = graph(
             case.graph,

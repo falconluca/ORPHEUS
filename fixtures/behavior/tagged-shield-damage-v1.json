@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "case_id": "tagged-shield-damage.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "source": {
+    "basis": "The 104319 EMP receiver has distinct authored tag sets on body-shield and barrier damage. A partial hit and a large follow-up cross named, timed and permanent shield pools while health and armour remain at their prior balances."
+  },
+  "input": {
+    "shield_hit_tags": ["0x0D8000000000025A", "0x0D80000000002DA6", "0x0D80000000002910"],
+    "barrier_hit_tags": ["0x0D8000000000025A", "0x0D80000000002410"],
+    "credit_only_tags": ["0x0D80000000002DA6"],
+    "health": 100, "current_health": 67, "armour": 50, "shields": 75,
+    "named_shields": 17, "timed_shields": 10, "temporary_armour": 20,
+    "partial_hit": 37, "pulse": 10000
+  },
+  "expected": {"remaining_shields_after_partial": 65, "final_total": 137}
+}

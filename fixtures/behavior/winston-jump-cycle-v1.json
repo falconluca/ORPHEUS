@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "case_id": "winston-jump-cycle-v1",
+  "build": 104319,
+  "scenario": "Use the authored Jump Pack twice, reject an early retry, land, then recover ordinary movement. Repeat during Primal Rage and recover normal movement after the ultimate ends. Choose a clear lane from original Practice Range geometry. Hold lateral movement briefly in the first airborne phase and observe lateral velocity.",
+  "normal": {
+    "jump_frames": [
+      85,
+      160,
+      500
+    ],
+    "valid_jumps": 2,
+    "restore_walk_frame": 580,
+    "end_frame": 650
+  },
+  "primal": {
+    "ultimate_frame": 85,
+    "jump_frames": [
+      140,
+      200,
+      300
+    ],
+    "valid_jumps": 2,
+    "restore_walk_frame": 800,
+    "end_frame": 860
+  },
+  "minimum_rise": 1.5,
+  "minimum_up_velocity": 5.0,
+  "normal_speed": 5.5,
+  "client_acceptance": "pending",
+  "minimum_air_control_speed": 1.0
+}

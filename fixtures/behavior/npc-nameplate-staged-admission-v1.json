@@ -6,11 +6,19 @@
     "lost_introduction": true,
     "concurrent_entity_variable": 12345
   },
+  "allied_health": {
+    "bot_damage": 17,
+    "script_heal": 6,
+    "field_heal": 4,
+    "living_kill_feed_pulses": 0
+  },
   "expected": {
     "parent_baseline_has_nameplate": false,
     "introduction_has_nameplate": true,
     "introduction_has_concurrent_entity_variable": false,
     "following_delta_has_concurrent_entity_variable": true,
+    "unsent_introduction_remains_queued_after_death": false,
+    "acknowledged_nameplate_survives_death_delta": false,
     "dead_baseline_has_nameplate": false
   }
 }

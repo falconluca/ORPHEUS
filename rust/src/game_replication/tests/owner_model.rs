@@ -132,7 +132,12 @@ fn owner_model_hardpoints_follow_the_selected_body_and_skin() {
         if previous.is_some() {
             world.queue_skin(hero, FIRST_TICK, Duration::ZERO);
         } else {
-            world.queue_game_message(FIRST_TICK, Duration::ZERO, pick_hero(OWNER, hero));
+            world.queue_game_message(
+                scene.heroes(),
+                FIRST_TICK,
+                Duration::ZERO,
+                pick_hero(OWNER, hero),
+            );
         }
         assert_eq!(
             world

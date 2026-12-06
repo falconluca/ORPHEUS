@@ -1,5 +1,109 @@
 use super::*;
 
+#[test]
+fn timed_position_finishes_once_and_rearm_cannot_inherit_old_deadline() {
+    let spec: Json = serde_json::from_str(include_str!(
+        "../../../../../../fixtures/behavior/timed-position-state-v1.json"
+    ))
+    .unwrap();
+    let message = |pos, guid, input| {
+        node(
+            pos,
+            "STUStatescriptEntryGameMessage",
+            None,
+            json!({
+                "m_gameMessage": {"m_gameMessage": guid},
+                "m_outPlug": plug(&[(3, input)], &[]),
+            }),
+        )
+    };
+    let mut timed = node(
+        3,
+        "STU_1F5ED928",
+        Some(1),
+        json!({
+            "m_A2287776": 0, "m_AED90719": 0,
+            "m_F198FD3A": {"$":"STU_1CCEA5F7", "links":[]},
+            "m_710CF237": {"$":"STUConfigVarFloat", "m_value":spec["duration_seconds"]},
+            "m_03AD31B9": {"$":"STU_919FD47C", "m_expression":{}, "m_configVars":[]},
+            "m_onEndPlug": plug(&[(2,"m_inPlug")], &[]),
+        }),
+    );
+    timed["fields"]["m_ADEB6E05"] = json!(0);
+    let g = graph(
+        271,
+        vec![
+            message(0, "0x0240000000000081", "m_beginPlug"),
+            message(1, "0x0240000000000082", ABORT_PLUG),
+            node(
+                2,
+                "STUStatescriptActionSetVar",
+                None,
+                json!({
+                    "m_out_Var": var(706, false),
+                    "m_value": {"$":"STU_919FD47C", "m_expression": {
+                        "m_opcodes":[8,0,6,0,23,0],
+                        "m_dynamicVars":[var(706, false)], "m_D99EF254":[1],
+                    }},
+                }),
+            ),
+            timed,
+            node(4, "STUStatescriptStateWait", Some(0), json!({})),
+        ],
+        json!([4, 3]),
+        json!([0, 1]),
+    );
+    let mut c = Component::start(
+        Arc::new(store(vec![g])),
+        17,
+        Variables::new(),
+        vec![Root::new(23, 271)],
+        1,
+        &mut EmptyWorld,
+        MAX_INIT_WORK,
+    )
+    .unwrap();
+    let send = |c: &mut Component, message| {
+        assert_eq!(c.queue_message(23, message, Variables::new()).unwrap(), 1);
+        c.run_now(&mut EmptyWorld).unwrap();
+    };
+    fn snapshot(c: &Component) -> &Snapshot {
+        c.snapshot().unwrap()
+    }
+    let start = 0x0240_0000_0000_0081;
+    send(&mut c, start);
+    let original_due = c.now_ms() + 48;
+    assert_eq!(snapshot(&c).pending_timers[&23][0].due_ms, original_due);
+    c.advance_frame(1, &mut EmptyWorld).unwrap();
+    send(&mut c, start + 1);
+    assert!(snapshot(&c).pending_timers.is_empty());
+    assert!(!snapshot(&c).instances[&23].states[&1].active);
+    assert_eq!(
+        snapshot(&c).instances[&23].variables[&706],
+        Value::Float(1.0)
+    );
+    send(&mut c, start);
+    let due = c.now_ms() + 48;
+    assert_eq!(snapshot(&c).pending_timers[&23][0].due_ms, due);
+    let activation = snapshot(&c).instances[&23].states[&1].activation;
+    for frame in 2..=8 {
+        c.advance_frame(frame, &mut EmptyWorld).unwrap();
+        assert_eq!(
+            snapshot(&c).instances[&23].states[&1].active,
+            c.now_ms() < due
+        );
+        assert_eq!(
+            snapshot(&c).instances[&23].states[&1].activation,
+            activation
+        );
+    }
+    assert!(snapshot(&c).pending_timers.is_empty());
+    assert_eq!(
+        snapshot(&c).instances[&23].variables[&706],
+        Value::Float(2.0)
+    );
+}
+
 fn recent_input_fixture() -> Component {
     let entries =
         [(1, "m_beginPlug"), (2, "m_F4DD996D"), (3, ABORT_PLUG)].map(|(position, input)| {
@@ -1880,17 +1984,22 @@ fn effect_action_continues_its_output_without_server_state() {
     assert!(snapshot.instances[&1].variables.is_empty());
     assert!(snapshot.instances[&1].states.is_empty());
 
-    for (graph_id, position, rejected) in [(42, 1, true), (0x01c7, 74, false)] {
+    // The reference dispatches the effect action through the presentation
+    // handler for every placement: only selected locations additionally
+    // replicate frame-action variables (server-side a no-op), and the
+    // handler then always continues m_outPlug with the caller. The dynamic
+    // operand and the data-flow rows never gate the continuation, so the
+    // state-bound variant behaves like every other placement.
+    for (graph_id, position) in [(42, 1), (0x01c7, 74)] {
         let snapshot = run(graph_id, position, var(9, true));
-        assert!(snapshot.variables.is_empty());
-        assert_eq!(snapshot.diagnostics.len(), 1);
-        let diagnostic = &snapshot.diagnostics[0];
-        assert_eq!(diagnostic.site.node, Some(position));
-        assert_eq!(diagnostic.registration_rejected, rejected);
+        assert!(snapshot.initialization_complete());
+        assert!(snapshot.diagnostics.is_empty());
         assert_eq!(
-            diagnostic.issue,
-            Issue::UnsupportedAction("STUStatescriptActionEffect".into())
+            snapshot.variables,
+            Variables::from([(100, Value::Bool(true))])
         );
+        assert!(snapshot.instances[&1].variables.is_empty());
+        assert!(snapshot.instances[&1].states.is_empty());
     }
 }
 
@@ -2519,4 +2628,301 @@ fn queued_messages_abort_and_rearm_waits_without_crossing_instance_scope() {
     );
     assert!(component.snapshot().is_none());
     assert_eq!(component.run_now(&mut EmptyWorld), Err(InitFault::Halted));
+}
+
+#[test]
+fn wheel_actions_inherit_plain_action_continuation() {
+    let fixture: Json = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../fixtures/behavior/wheel-base-actions-v1.json"
+    )))
+    .unwrap();
+    for case in fixture["input"].as_array().unwrap() {
+        let index = u32::try_from(case["graph"].as_u64().unwrap()).unwrap();
+        let class = case["class"].as_str().unwrap();
+        let continuation = case["continuation"].as_i64().unwrap();
+        let mut inherited = node(
+            1,
+            class,
+            None,
+            json!({
+                "m_E6525980": {"$":"UnsupportedCosmeticPayload"},
+                "m_06B5A4F1": {"$":"UnsupportedCosmeticTarget"},
+                "m_outPlug": plug(&[(2, "m_inPlug")], &[]),
+            }),
+        );
+        inherited["fields"]["m_ADEB6E05"] = json!(true);
+        let graphs = Arc::new(store(vec![graph(
+            index,
+            vec![
+                node(
+                    0,
+                    "STUStatescriptEntry",
+                    None,
+                    json!({"m_outPlug":plug(&[(1,"m_inPlug")],&[])}),
+                ),
+                inherited,
+                node(
+                    2,
+                    "STUStatescriptActionSetVar",
+                    None,
+                    json!({
+                        "m_out_Var": var(1, false),
+                        "m_value": {"$":"STUConfigVarInt","m_value":continuation}
+                    }),
+                ),
+            ],
+            json!([]),
+            json!([0]),
+        )]));
+        let component = Component::start(
+            graphs,
+            0xa000_0101,
+            Variables::new(),
+            vec![Root::new(1, index)],
+            0,
+            &mut EmptyWorld,
+            MAX_INIT_WORK,
+        )
+        .unwrap();
+        let snapshot = component.snapshot().unwrap();
+        assert!(
+            snapshot.initialization_complete(),
+            "{:?}",
+            snapshot.diagnostics
+        );
+        assert_eq!(
+            snapshot.instances[&1].variables[&1],
+            Value::Integer(continuation)
+        );
+    }
+}
+
+#[test]
+fn cycle_index_steps_and_wraps_with_an_expression_local_candidate() {
+    let fixture: Json = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../fixtures/behavior/statescript-cycle-index-v1.json"
+    )))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let available = case["available"].as_array().unwrap();
+        let mut cycle = node(
+            1,
+            "STU_BC5E4622",
+            None,
+            json!({
+                "m_D10618D1": available.len(),
+                "m_339A63DB": var(30, true),
+                "m_C78954CB": case["reverse"],
+                "m_A53FE9DA": case["fail"],
+                "m_condition":{"$":"STU_919FD47C","m_expression":{
+                    "m_dynamicVars": [var(29, true), var(12, false)],
+                    "m_opcodes": [8, 0, 13, 1, 17, 0]
+                }},
+                "m_outPlug":plug(&[(2,"m_inPlug")],&[]),
+            }),
+        );
+        cycle["fields"]["m_ADEB6E05"] = json!(true);
+        let graphs = Arc::new(store(vec![graph(
+            39,
+            vec![
+                node(
+                    0,
+                    "STUStatescriptEntry",
+                    None,
+                    json!({"m_outPlug":plug(&[(1,"m_inPlug")],&[])}),
+                ),
+                cycle,
+                node(
+                    2,
+                    "STUStatescriptActionSetVar",
+                    None,
+                    json!({
+                        "m_out_Var":var(88, true), "m_value":true
+                    }),
+                ),
+            ],
+            json!([]),
+            json!([0]),
+        )]));
+        let vars = Variables::from([
+            (
+                29,
+                Value::Array(
+                    available
+                        .iter()
+                        .map(|item| Value::Bool(item.as_bool().unwrap()))
+                        .collect(),
+                ),
+            ),
+            (30, Value::Integer(case["start"].as_i64().unwrap())),
+        ]);
+        let component = Component::start(
+            graphs,
+            0xa000_0101,
+            vars,
+            vec![Root::new(1, 39)],
+            0,
+            &mut EmptyWorld,
+            MAX_INIT_WORK,
+        )
+        .unwrap();
+        let snapshot = component.snapshot().unwrap();
+        assert!(
+            snapshot.initialization_complete(),
+            "{:?}",
+            snapshot.diagnostics
+        );
+        assert_eq!(snapshot.variables[&88], Value::Bool(true));
+        assert_eq!(
+            snapshot.variables[&30],
+            Value::Integer(case["expected"].as_i64().unwrap()),
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+#[test]
+fn track_b2_nodes_and_states_execute_generically() {
+    let graphs = Arc::new(store(vec![graph(
+        0x7001,
+        vec![
+            node(
+                0,
+                "STUStatescriptEntry",
+                None,
+                json!({"m_outPlug": plug(&[(1, "m_inPlug"), (6, "m_beginPlug"), (7, "m_beginPlug"), (8, "m_beginPlug"), (9, "m_beginPlug"), (10, "m_beginPlug")], &[])}),
+            ),
+            node(
+                1,
+                "STU_D137ECA0",
+                None,
+                json!({
+                    "m_ADEB6E05": 1,
+                    "m_D10618D1": {"$": "STUConfigVarBool", "m_value": 1},
+                    "m_out_Var": var(501, true),
+                    "m_value": {"$": "STUConfigVarInt", "m_value": 7},
+                    "m_outPlug": plug(&[(2, "m_inPlug")], &[]),
+                    "m_08FBE734": plug(&[], &[]),
+                }),
+            ),
+            node(
+                2,
+                "STU_008D30B1",
+                None,
+                json!({
+                    "m_ADEB6E05": 1,
+                    "m_targets": null,
+                    "m_amount": {"$": "STUConfigVarFloat", "m_value": 1.0},
+                    "m_outPlug": plug(&[(3, "m_inPlug")], &[]),
+                }),
+            ),
+            node(
+                3,
+                "STU_621AF478",
+                None,
+                json!({
+                    "m_ADEB6E05": 1,
+                    "m_targets": null,
+                    "m_DB744C76": {"$": "STUConfigVarBool", "m_value": 1},
+                    "m_outPlug": plug(&[(4, "m_inPlug")], &[]),
+                }),
+            ),
+            node(
+                4,
+                "STU_1F2DB0E9",
+                None,
+                json!({
+                    "m_ADEB6E05": 1,
+                    "m_AF872E86": {"$": "STUConfigVarInt", "m_value": 3},
+                    "m_outPlug": plug(&[(5, "m_inPlug")], &[]),
+                }),
+            ),
+            node(
+                5,
+                "STU_3A276B3A",
+                None,
+                json!({
+                    "m_ADEB6E05": 1,
+                    "m_condition": {"$": "STUConfigVarBool", "m_value": 1},
+                    "m_gameMessage": {"$": "STUConfigVarGameMessage", "m_gameMessage": "0x024000000000115C"},
+                    "m_outPlug": plug(&[(11, "m_inPlug")], &[]),
+                }),
+            ),
+            node(
+                6,
+                "STUStatescriptStateCreateEntity",
+                Some(0),
+                json!({"m_2BBEEAB8": 1}),
+            ),
+            node(7, "STU_0C3A5D53", Some(1), json!({"m_2BBEEAB8": 1})),
+            node(8, "STU_B1FA9C2A", Some(2), json!({"m_2BBEEAB8": 1})),
+            node(9, "STU_63D801B1", Some(3), json!({"m_2BBEEAB8": 1})),
+            node(10, "STU_49FE0019", Some(4), json!({"m_2BBEEAB8": 1})),
+            node(
+                11,
+                "STUStatescriptActionSetVar",
+                None,
+                json!({"m_out_Var": var(502, true), "m_value": true}),
+            ),
+            node(12, "STU_CAE23847", None, json!({})),
+        ],
+        json!([6, 7, 8, 9, 10]),
+        json!([0]),
+    )]));
+    let component = Component::start(
+        graphs,
+        0xa000_0102,
+        Variables::new(),
+        vec![Root::new(1, 0x7001)],
+        0,
+        &mut EmptyWorld,
+        MAX_INIT_WORK,
+    )
+    .unwrap();
+    let snapshot = component.snapshot().unwrap();
+    assert!(
+        snapshot.initialization_complete(),
+        "{:?}",
+        snapshot.diagnostics
+    );
+    assert!(
+        snapshot.diagnostics.is_empty(),
+        "{:?}",
+        snapshot.diagnostics
+    );
+    assert_eq!(snapshot.variables[&501], Value::Integer(7));
+    assert_eq!(snapshot.variables[&502], Value::Bool(true));
+}
+
+
+#[test]
+fn create_entity_resolves_the_authored_body_selector_before_copying() {
+    use crate::script_expr::EntityRelation;
+    struct CopyWorld { copied: Vec<u32> }
+    impl World for CopyWorld {
+        fn position(&mut self, _:u32) -> Option<[f64;3]> {None}
+        fn entity_variable(&mut self, _:u32,_:u32) -> Option<Value> {None}
+        fn related_entity(&mut self,_:Site,relation:EntityRelation,entity:u32)->Option<u32> {
+            (relation==EntityRelation::PossessedBody && entity==0xa000_1234).then_some(0xa000_5678)
+        }
+        fn duplicate_target_entity(&mut self,_:Site,target:u32)->bool {
+            self.copied.push(target);
+            true
+        }
+    }
+    let fixture:Json=serde_json::from_str(include_str!(
+        "../../../../../../fixtures/behavior/targeted-ultimate-cycles-v1.json"
+    )).unwrap();
+    let creation=fixture["duplicate"]["creation"].clone();
+    let mut world=CopyWorld {copied:Vec::new()};
+    let graphs=Arc::new(store(vec![graph(311,vec![
+        node(0,"STUStatescriptEntry",None,json!({"m_outPlug":plug(&[(1,"m_beginPlug")],&[])})),
+        node(1,"STUStatescriptStateCreateEntity",Some(0),creation),
+    ],json!([1]),json!([0]))]));
+    let component=Component::start(graphs,17,Variables::from([(536,Value::Entity(0xa000_1234))]),vec![Root::new(23,311)],0,&mut world,MAX_INIT_WORK).unwrap();
+    assert!(component.snapshot().unwrap().diagnostics.is_empty());
+    assert_eq!(world.copied,vec![0xa000_5678]);
 }

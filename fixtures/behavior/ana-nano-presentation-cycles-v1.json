@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "case_id": "ana-nano-presentation-cycles.prepared.v1",
+  "target_build": 104319,
+  "scenario": "Three freshly charged Q casts on a friendly target, with native cast animation and reliable voice received on every cast.",
+  "casts": [
+    85,
+    900,
+    1715
+  ],
+  "window": 60,
+  "cast_graph": 2974,
+  "animation_state": 7,
+  "activation_counters": [
+    1,
+    2,
+    3
+  ],
+  "voice_message": 27500,
+  "stimuli": [
+    "0x0EE0000000000678",
+    "0x0EE00000000005F6"
+  ],
+  "scope": "Headless author animation/counter payload and reliable voice delivery. Actual gesture, target marker rendering and played sound require original-client acceptance.",
+  "native_duration": {
+    "body": "0x0400000000001424",
+    "model_blend_tree": "0x00400000000005F5",
+    "alias": "0x0C80000000000175",
+    "seconds": 0.8000000715255737,
+    "evidence": "104319 STUModelComponent.m_animBlendTreeSet and the extracted primary animation duration. Import only the requested alias for every matching body; preserve existing timings."
+  }
+}

@@ -14,8 +14,19 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
+mod ashe_voice;
+mod dynamite;
+mod minefield;
+mod matrix;
+mod indicators;
+mod boundary_fall;
+mod moira;
+mod roster_effects;
 mod startup;
 mod transport;
+mod hook_pull;
+mod genji_climb;
+mod hook_damage;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,10 +176,7 @@ fn same_schedule_practice_room() {
             MATCH,
             GameMap::practice_range(),
             player(),
-            Some(WorldStart {
-                scene: Box::new(scene),
-                card: PlayerCard::default(),
-            }),
+            Some(WorldStart::new(scene, PlayerCard::default())),
             Duration::ZERO,
         )
         .unwrap()

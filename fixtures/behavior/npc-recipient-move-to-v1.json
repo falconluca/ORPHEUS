@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "case_id": "npc-recipient-move-to-v1",
+  "evidence": "rust-headless-synthetic",
+  "scenario": "An ordinary stationary NPC receives a non-AI body drive while stunned. Native body scale supplies speed; the swept mover reports arrival or obstruction to the requesting activation.",
+  "input": {
+    "ticks": 160,
+    "destination": [
+      1,
+      0,
+      2
+    ],
+    "graph": 42,
+    "done_variable": 9000,
+    "arrival_value": 1,
+    "blocked_value": 2,
+    "wall": {
+      "vertices": [
+        [
+          -5,
+          -5,
+          1.25
+        ],
+        [
+          5,
+          -5,
+          1.25
+        ],
+        [
+          5,
+          5,
+          1.25
+        ],
+        [
+          -5,
+          5,
+          1.25
+        ]
+      ],
+      "triangles": [
+        [
+          0,
+          2,
+          1
+        ],
+        [
+          0,
+          3,
+          2
+        ]
+      ],
+      "front_normal": [
+        0,
+        0,
+        -1
+      ]
+    },
+    "bundle": {
+      "version": 1,
+      "missing": [],
+      "bodies": {},
+      "entities": {
+        "0x02": {
+          "name": "Recipient",
+          "weapons": [],
+          "graphs": [
+            {
+              "graph": 42,
+              "m_75408640": 0
+            }
+          ]
+        }
+      },
+      "graphs": [
+        {
+          "index": 42,
+          "items": 3,
+          "entries": [
+            0
+          ],
+          "states": [
+            0
+          ],
+          "remote": [],
+          "sync_vars": [],
+          "containers": {},
+          "unknown_nodes": [],
+          "fields": {},
+          "header": {
+            "m_nodesBitCount": 2,
+            "m_statesBitCount": 1,
+            "m_remoteSyncNodesBitCount": 1,
+            "m_syncVarsBitCount": 1
+          },
+          "nodes": [
+            {
+              "pos": 0,
+              "rid": 0,
+              "uid": 0,
+              "remote": -1,
+              "state": 0,
+              "server_only": false,
+              "client_only": false,
+              "class": "STUStatescriptStateMoveTo",
+              "fields": {
+                "m_B060F688": 0,
+                "m_speed": {
+                  "$": "STU_FDBB0B67",
+                  "m_entity": {
+                    "$": "STU_B5A0CAF0"
+                  }
+                },
+                "m_865F3D01": {
+                  "$": "STUConfigVarVec3",
+                  "m_value": {
+                    "X": 1,
+                    "Y": 0,
+                    "Z": 2
+                  }
+                },
+                "m_onFinishedPlug": {
+                  "$": "Plug",
+                  "links": [
+                    [
+                      1,
+                      "m_inPlug"
+                    ]
+                  ]
+                },
+                "m_onAbortPlug": {
+                  "$": "Plug",
+                  "links": [
+                    [
+                      2,
+                      "m_inPlug"
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "pos": 1,
+              "rid": 1,
+              "uid": 1,
+              "remote": -1,
+              "state": null,
+              "server_only": false,
+              "client_only": false,
+              "class": "STUStatescriptActionSetVar",
+              "fields": {
+                "m_out_Var": {
+                  "$": "STUConfigVarDynamic",
+                  "m_identifier": 9000,
+                  "m_60DB8F99": true
+                },
+                "m_value": 1
+              }
+            },
+            {
+              "pos": 2,
+              "rid": 2,
+              "uid": 2,
+              "remote": -1,
+              "state": null,
+              "server_only": false,
+              "client_only": false,
+              "class": "STUStatescriptActionSetVar",
+              "fields": {
+                "m_out_Var": {
+                  "$": "STUConfigVarDynamic",
+                  "m_identifier": 9000,
+                  "m_60DB8F99": true
+                },
+                "m_value": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "arrival_distance_max": 0.002,
+    "minimum_travel_m": 0.4,
+    "blocked_max_z": 1.25,
+    "velocity_after_completion": [
+      0,
+      0,
+      0
+    ]
+  },
+  "original_client_acceptance": [
+    "Roadhog pulls an eligible ordinary training bot; solid cover ends the forced drive and releases the recipient."
+  ]
+}

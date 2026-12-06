@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.wall-pose-control.v1",
+  "target_build": 104319,
+  "evidence": {
+    "class": "STU_54A1A6B6",
+    "mapped_image_sha256": "3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d",
+    "address_kind": "RVA in the pinned mapped image; not an offset in the packed installed executable",
+    "vtable_rva": "0x2623CD8",
+    "lifecycle_noop_rva": "0x1CE5640",
+    "pose_update_rva": "0x910050",
+    "typed_inputs": "0x9102CB reads the authored direction vector; 0x9102D7 reads the scalar; 0x9102E9 resolves the hardpoint. 0x91033D reads the nonnegative smoothing scalar. These are pose inputs, not a velocity impulse.",
+    "authored_regression": "Genji0157:28/raw16; direction1630, scalar1631, hardpoint0A, smoothing0.18 and weights[0,1,1]."
+  },
+  "input": {
+    "placements": [
+      {"graph": 42, "node": 1},
+      {"graph": 73, "node": 6}
+    ],
+    "initial_velocity": [1.25, -3.0, -0.5],
+    "frames": 120,
+    "smoothing": 0.18,
+    "weights": [0.0, 1.0, 1.0]
+  },
+  "expected": {
+    "velocity_operations": 0,
+    "state_stays_active_until_authored_end": true,
+    "restart_does_not_apply_an_impulse": true,
+    "independent_velocity_is_preserved": true
+  },
+  "acceptance": "Synthetic native-semantics contract. The server preserves the authored presentation-state lifetime without inventing movement. Native packet and original-client animation acceptance remain separate."
+}

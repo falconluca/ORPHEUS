@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "case_id": "view-target-health-ranking.v1",
+  "target_build": 104319,
+  "scope": "Synthetic values for native153DF missing-health ranking; headless query ordering does not establish client-local marker rendering.",
+  "native_evidence": {
+    "image_sha256": "3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d",
+    "metric": "153DF0E5",
+    "type_registration_rva": "24FF10",
+    "rank_call_rva": "C9885F",
+    "component_type": 51,
+    "component_helper_rva": "BCC870",
+    "current_config_chain": [
+      "32E6E4D8",
+      "1994C0",
+      "2D76470",
+      "CFAE10",
+      "D07430",
+      "26618A0",
+      "CD1DA0",
+      "D18110",
+      "D183D6:virtual48"
+    ],
+    "maximum_config_chain": [
+      "7D7D2470",
+      "1993D0",
+      "2D76480",
+      "CFAD50",
+      "D07400",
+      "2662178",
+      "CD8640",
+      "D17E00",
+      "D180C6:virtual58"
+    ],
+    "concrete_vtable_rva": "260F630",
+    "current_getter_rva": "5BC080",
+    "maximum_getter_rva": "5BC9B0",
+    "normalization_rva": "C98AC8-C98AEF",
+    "missing_component_penalty": 100,
+    "notes": "Native health pools sum current at pool+4 and capacity at pool+0; the earlier private checkpoint mislabeled the7D7D factory as32E6."
+  },
+  "metric": {
+    "minimum": 0,
+    "maximum": 150,
+    "weight": -0.05
+  },
+  "cases": [
+    {
+      "name": "healthy",
+      "health": 225,
+      "maximum": 225,
+      "score": 0
+    },
+    {
+      "name": "small_wound",
+      "health": 175,
+      "maximum": 225,
+      "score": -0.016666666666666666
+    },
+    {
+      "name": "full_bonus",
+      "health": 75,
+      "maximum": 225,
+      "score": -0.05
+    },
+    {
+      "name": "clamp_large_wound",
+      "health": 1,
+      "maximum": 225,
+      "score": -0.05
+    },
+    {
+      "name": "overheal",
+      "health": 250,
+      "maximum": 225,
+      "score": 0
+    },
+    {
+      "name": "component_absent",
+      "health": null,
+      "maximum": null,
+      "score": 100
+    }
+  ],
+  "query": {
+    "source": 9500,
+    "actors": [
+      [
+        9501,
+        225,
+        225,
+        6
+      ],
+      [
+        9502,
+        75,
+        225,
+        6
+      ]
+    ],
+    "expected_order": [
+      9502,
+      9501
+    ],
+    "limit": 1,
+    "expected_first": [
+      9502
+    ],
+    "minimum": 0,
+    "maximum": 150,
+    "weight": -0.05
+  }
+}

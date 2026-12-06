@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-placement-pose-v1",
+  "build": 104319,
+  "scenario": "Decode the transform and movement after placing Photon Barrier on Practice Range terrain and compare with a control without a cast. Select Sigma without deploying Experimental Barrier, then launch the barrier, release the button and recall it. Verify the guarded barrier has no world pose or collision, the launch travels along its authored direction, the release stops it and recall removes its world movement and collision. Pitch up and down from an unobstructed short ray: the eye origin must preserve the authored height, placement uses the authored ray endpoint minus its direction setback, and flight starts from that placement. Verify one integration per room frame, matching simulation and received packet poses, vertical direction, model pitch and recalled hide state.",
+  "photon_barrier": 9904,
+  "experimental_barrier": 11557,
+  "experimental_barrier_launch_speed": 16.5,
+  "experimental_barrier_min_launch_height": 1.0,
+  "experimental_barrier_placement": {
+    "graph": 6698,
+    "ray_node": 101,
+    "position_node": 100,
+    "ray_length": 3.2,
+    "setback": 0.9
+  },
+  "client_acceptance": "pending"
+}

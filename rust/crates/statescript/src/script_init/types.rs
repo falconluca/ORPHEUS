@@ -25,10 +25,28 @@ use super::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SprayPlacement {
+    /// Point and normal are local to the attachment when one is present.
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    /// The original spray direction stays in world space.
+    pub direction: [f32; 3],
+    pub attachment: Option<SprayAttachment>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SprayAttachment {
+    pub entity: u32,
+    /// None selects the entity root transform.
+    pub key: Option<NonZeroU32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StateKind {
     RollMovementParameter,
     ExplosionContact,
     TrackedTargets,
+    GenericTrackedTargets,
     ViewTargets {
         next_sample: u32,
     },
@@ -36,8 +54,16 @@ pub enum StateKind {
     WitchStaffEffect,
     WitchStaffHealing,
     SummonerBeamRay,
+    GroundRay,
     SummonerBeamDamage,
     ModifyHealth,
+    GenericModifyHealth {
+        continuous: bool,
+        on_enter: bool,
+    },
+    Pet {
+        entity: Option<u32>,
+    },
     ShieldRecharge,
     NamedShieldDecay,
     ForCode,
@@ -60,6 +86,7 @@ pub enum StateKind {
     },
     TargetTag {
         effect: Option<TargetTagEffect>,
+        target_generation: Option<u64>,
     },
     DisplayName {
         binding: Option<(u32, u64)>,
@@ -81,6 +108,8 @@ pub enum StateKind {
     PhaseScript,
     PhaseTransition,
     MessageIdle,
+    PersistentReceive { sender:u32 },
+    PersistentMessageSend,
     BossPauseReceiver {
         receiving: bool,
     },
@@ -136,6 +165,7 @@ pub enum StateKind {
     ProjectedSelfSend,
     PersistentSend(u64),
     CosmeticEntity,
+    SprayPlacement(Option<(u64, SprayPlacement)>),
     ChaseVar,
     Watch,
     Observe {
@@ -158,9 +188,91 @@ pub enum StateKind {
         confirmed: bool,
         sampled: bool,
     },
+    StaticTrace {
+        origin: [f64; 3],
+        direction: [f64; 3],
+        speed: f64,
+        /// Authored ray length; the arrival re-cast uses the same parameters,
+        /// and static geometry cannot change between begin and arrival.
+        length: f64,
+        /// Traveled distance along the launch line: the promoted anchor gap,
+        /// the begin-time hit distance, or the full length.
+        distance: f64,
+        /// Resolved static collision category of the authored profile group.
+        category: u16,
+        /// Rope anchor: the raw hit point, or the validated wall-to-walkable-
+        /// top transition when a near-lip candidate promoted. None on a miss.
+        anchor: Option<[f64; 3]>,
+        /// Unadjusted point on the centre ray, if it made contact.
+        raw_hit: Option<[f64; 3]>,
+        /// Arrival normal: the hit face, the face behind the promoted lip,
+        /// or the probed floor normal for a centre-miss aim assist.
+        face: Option<[f64; 3]>,
+        promoted: bool,
+        /// Promoted standing feet destination on the validated top (the
+        /// movement target the wall branch's MoveTo consumes); None keeps
+        /// the direct hit's raw point.
+        standing: Option<[f64; 3]>,
+    },
     MoveTo {
         movement: Option<([f64; 3], f64)>,
     },
+    CombatModFilter {
+        registered: bool,
+    },
+    DeflectProjectiles {
+        reflect: bool,
+        half_angle_deg: f64,
+    },
+    GenericContactSweep,
+    TargetAura {
+        effect: u64,
+    },
+    TargetSubScript {
+        child: Option<u16>,
+    },
+    ConstantAccel,
+    WallRide {
+        contact_since: Option<u64>,
+    },
+    WallClimb,
+    Grapple,
+    RecallHistory,
+    RecallRewind,
+    BallRoll {
+        fireball: bool,
+    },
+    SpatialQuery,
+    PhysicsExplosion,
+    HitTracker {
+        hit_count: u16,
+    },
+    RayCast,
+    EntityAttach {
+        target: u32,
+    },
+    ModifierControl {
+        blocks_input: bool,
+    },
+    KinematicsControl {
+        mode: u8,
+    },
+    PlacementCast {
+        valid: bool,
+    },
+    TeleportEffect,
+    ProximityTrigger {
+        triggered: bool,
+    },
+    EntityStatus {
+        mode: u8,
+    },
+    UxPresenter,
+    SyncVars,
+    HeroOverride,
+    AiTactic,
+    FieldDrivenState,
+    FilterArray,
     WeaponVolley {
         volleys: u8,
         offset_ms: u64,
@@ -176,13 +288,69 @@ pub(super) struct BufferedPress {
     pub(super) button: u8,
 }
 
+/// A fixed world anchor and the cable length owned by the active graph state.
+/// The mover applies it to the displacement it will pass to its collision sweep.
+#[derive(Clone, Copy, Debug)]
+pub struct TetherConstraint {
+    pub(super) anchor: [f64; 3],
+    pub(super) attach_offset: [f64; 3],
+    pub(super) rope_len: f64,
+    pub(super) min_rope_len: f64,
+    pub(super) jump_was_held: bool,
+}
+
+impl TetherConstraint {
+    fn radius(self, feet: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| feet[i] - self.anchor[i] + self.attach_offset[i])
+    }
+
+    pub fn length(&self) -> f64 {
+        self.rope_len
+    }
+
+    pub fn attachment_distance(&self, feet: [f64; 3]) -> f64 {
+        let [x, y, z] = self.radius(feet);
+        x.hypot(y).hypot(z)
+    }
+
+    pub(super) fn shorten_at(&mut self, feet: [f64; 3]) {
+        let length = self.attachment_distance(feet);
+        if length.is_finite() {
+            self.rope_len = self.rope_len.min(length.max(self.min_rope_len));
+        }
+    }
+
+    /// Return a shorter step only when this input would extend a taut cable.
+    /// A prior contact correction can put the feet outside: never pull an idle
+    /// body to an old position to repair that difference.
+    pub fn constrain_step(self, feet: [f64; 3], step: [f64; 3]) -> Option<[f64; 3]> {
+        let radius = self.radius(feet);
+        let end: [f64; 3] = std::array::from_fn(|i| radius[i] + step[i]);
+        let allowed = self
+            .rope_len
+            .max(radius[0].hypot(radius[1]).hypot(radius[2]));
+        let distance = end[0].hypot(end[1]).hypot(end[2]);
+        (distance.is_finite() && distance > allowed).then(|| {
+            let scale = allowed / distance;
+            std::array::from_fn(|i| end[i] * scale - radius[i])
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct State {
     pub tracked_targets: Vec<u32>,
+    pub(super) ground_wave: Option<Box<super::world::GroundWave>>,
+    pub(super) grapple: Option<Box<TetherConstraint>>,
     pub(super) target_children: BTreeMap<u32, u16>,
+    pub(super) message_registration:Option<super::message_state::PersistentMessageToken>,
+    pub(super) message_frame:Option<i32>,
+    pub(super) message_source:Option<u32>,
     pub active: bool,
     pub activation: u16,
     pub start_ms: u64,
+    /// Authored end clock for a root teleport; container-owned states keep their existing lifecycle.
+    pub teleport_end_ms: Option<u64>,
     pub kind: StateKind,
     pub(crate) voice: Option<Box<crate::script_voice::State>>,
     pub chase: Option<ChasePayload>,
@@ -199,6 +367,8 @@ pub struct State {
     pub(super) logical_button_revision: u32,
     pub(super) linked_variable: Option<VarKey>,
     pub(super) ability_stack: Option<VarKey>,
+    pub(super) ability_start_button: u8,
+    pub(super) death_generation: Option<u64>,
     pub(super) untrusted_native: bool,
 }
 
@@ -214,20 +384,40 @@ impl State {
         self.untrusted_native
     }
 
+    pub fn tether(&self) -> Option<TetherConstraint> {
+        self.grapple.as_deref().copied().filter(|_| self.active)
+    }
+
     pub fn move_request(&self) -> Option<([f64; 3], f64)> {
+        if !self.active {
+            return None;
+        }
         match self.kind {
-            StateKind::MoveTo { movement } if self.active => movement,
+            StateKind::MoveTo { movement } => movement,
             _ => None,
         }
+    }
+
+    pub(super) fn accepts_move_result(&self, key: MoveToKey) -> bool {
+        !self.ending
+            && self.activation == key.activation
+            && self.start_ms == key.start_ms
+            && self.move_request().is_some()
     }
 
     pub(super) fn dormant(kind: StateKind) -> Self {
         Self {
             tracked_targets: Vec::new(),
+            ground_wave: None,
+            grapple: None,
             target_children: BTreeMap::new(),
+            message_registration:None,
+            message_frame:None,
+            message_source:None,
             active: false,
             activation: 0,
             start_ms: 0,
+            teleport_end_ms: None,
             kind,
             voice: None,
             chase: None,
@@ -244,6 +434,8 @@ impl State {
             logical_button_revision: 0,
             linked_variable: None,
             ability_stack: None,
+            ability_start_button: 0,
+            death_generation: None,
             untrusted_native: false,
         }
     }
@@ -347,6 +539,10 @@ pub struct Instance {
 }
 
 impl Instance {
+    pub fn started_at_ms(&self) -> u64 {
+        self.start_ms
+    }
+
     pub fn is_server_only(&self) -> bool {
         self.scope.is_server_only()
     }
@@ -375,6 +571,27 @@ pub struct Diagnostic {
     pub registration_rejected: bool,
     /// Retained for server diagnostics without blocking client projection.
     pub server_only: bool,
+}
+
+/// The outcome of one owner travel request, reported to the state that
+/// authored it through the MoveTo lifecycle.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MoveOutcome {
+    /// The body's feet reached the authored destination.
+    Arrived,
+    /// A posed capsule sweep stopped short of its requested displacement.
+    Blocked,
+}
+
+/// Activation-scoped identity of the state owning one in-flight move
+/// request. Hosts report results with this key alone; it embeds no graph,
+/// node or hero identity.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct MoveToKey {
+    pub instance: u16,
+    pub raw: u16,
+    pub activation: u16,
+    pub start_ms: u64,
 }
 
 /// A read-only checkpoint of a component's random stream.
@@ -435,6 +652,9 @@ impl NodeObservations {
 pub struct Snapshot {
     pub entity: u32,
     pub now_ms: u64,
+    /// Monotonically incremented whenever any projected field of the snapshot
+    /// (variables, instances, states, bindings, callouts, diagnostics) mutates.
+    pub revision: u64,
     pub variables: Variables,
     pub instances: IndexMap<u16, Instance>,
     /// Pending state timers and finishes in their per-instance execution order.
@@ -445,6 +665,13 @@ pub struct Snapshot {
     pub resolved_bindings: IndexMap<(u16, u32), Value>,
     pub frame_actions: VecDeque<FrameAction>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The component policy this snapshot was produced under. The projection
+    /// applies the reference observer rule only to a non-strict snapshot:
+    /// an active remote state whose class has no verified payload writer is
+    /// omitted from the state table (`observers.py` warn-and-continue),
+    /// never projected with an unverified payload. A strict snapshot keeps
+    /// the loud error because strict components must not replicate.
+    pub strict: bool,
     #[cfg(feature = "node-observations")]
     pub(super) node_observations: NodeObservations,
 }
@@ -464,6 +691,31 @@ pub struct FrameAction {
 }
 
 impl Snapshot {
+    pub fn foreign_target_tag_effects<'a>(
+        &'a self,
+        generation: impl Fn(u32) -> Option<u64> + 'a,
+    ) -> impl Iterator<Item = TargetTagEffect> + 'a {
+        self.instances.values().flat_map(|instance| instance.states.values()).filter_map(move |state| {
+            if !state.active { return None; }
+            let StateKind::TargetTag { effect: Some(effect), target_generation: Some(captured) } = state.kind else {
+                return None;
+            };
+            (effect.entity != self.entity && generation(effect.entity) == Some(captured)).then_some(effect)
+        })
+    }
+
+    /// Values read by another body at the boundary of a room frame. Local
+    /// instance bindings stay private, and an entity stack shadows its base.
+    pub fn effective_entity_variables(&self) -> Variables {
+        let mut values = self.variables.clone();
+        for (&(instance, variable), value) in &self.resolved_bindings {
+            if instance == 0 {
+                values.insert(variable, value.clone());
+            }
+        }
+        values
+    }
+
     /// Dispatch-target evidence, when compiled with node observations enabled.
     pub fn node_observations(&self) -> Option<&NodeObservations> {
         #[cfg(feature = "node-observations")]
@@ -498,6 +750,22 @@ impl Snapshot {
             .iter()
             .all(|diagnostic| diagnostic.issue == Issue::ObservationUnavailable)
     }
+
+    /// True if any active state's projected wire payload depends on `now_ms`
+    /// advancing while the rest of the snapshot is unchanged.
+    pub fn has_time_sensitive_projection(&self) -> bool {
+        self.instances.values().any(|instance| {
+            instance.states.values().any(|state| {
+                matches!(
+                    state.kind,
+                    StateKind::ClientPulse {
+                        fresh_at: Some(at),
+                        ..
+                    } if state.active && self.now_ms.saturating_sub(at) <= 600
+                )
+            })
+        })
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -506,6 +774,10 @@ pub enum InitFault {
     InvalidRoot(u16),
     InstanceIdExhausted,
     MissingPlayerGraph(u32),
+    StatusScript {
+        graph: u32,
+        diagnostic: Box<Diagnostic>,
+    },
     RootBinding {
         id: u16,
         graph: u32,
@@ -540,6 +812,11 @@ impl fmt::Display for InitFault {
             Self::InstanceIdExhausted => {
                 f.write_str("statescript initialization instance IDs exhausted")
             }
+            Self::StatusScript { graph, diagnostic } => write!(
+                f,
+                "status graph {graph:04X} failed at {:?}: {:?}",
+                diagnostic.site, diagnostic.issue
+            ),
             Self::MissingPlayerGraph(graph) => {
                 write!(f, "player statescript graph {graph:04X} is missing")
             }
@@ -611,9 +888,25 @@ pub struct ShotEvent {
     pub ordinal: u32,
 }
 
+/// The minimal owner memento sampled before a shot's states can retire.
+/// Effective values and provider chains come from the live VM links, not the previous
+/// command-boundary snapshot. Only the firing state and its presentation
+/// dependencies are retained; unrelated body state stays live.
+#[derive(Clone, Debug)]
+pub struct ShotOwnerPresentation {
+    pub now_ms: u64,
+    pub states: Vec<(u16, u16, State)>,
+    pub variables: Vec<(Variable, Value, Vec<StackBinding>)>,
+}
+
 /// The authored presentation inputs sampled when an authoritative shot fires.
 #[derive(Clone, Debug)]
 pub struct ReportedShot {
     pub event: ShotEvent,
     pub presentation: Vec<(Variable, Value)>,
+    /// Active remote-networked `m_subgraphPlug` child state slots of the volley at fire time.
+    pub presentation_states: Vec<u16>,
+    pub owner_presentation: Option<ShotOwnerPresentation>,
+    /// Normalized spread for the authored direct-launch ramp at this round.
+    pub normalized_spread: Option<f32>,
 }

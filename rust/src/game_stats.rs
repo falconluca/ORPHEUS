@@ -22,6 +22,200 @@ pub const OBJECTIVE_TIME: u64 = 0x0860_0000_0000_0327;
 pub const HERO_DAMAGE: u64 = 0x0860_0000_0000_04b8;
 pub const HEALING: u64 = 0x0860_0000_0000_01d1;
 pub const DEATHS: u64 = 0x0860_0000_0000_0029;
+pub const ALL_DAMAGE: u64 = 0x0860_0000_0000_00c9;
+pub const FINAL_BLOWS_ALL: u64 = 0x0860_0000_0000_002c;
+pub const SOLO_KILLS_ALL: u64 = 0x0860_0000_0000_002e;
+pub const ELITE_KILLS: u64 = 0x0860_0000_0000_043d;
+pub const ZOMNIC_KILLS: u64 = 0x0860_0000_0000_043e;
+pub const PVE_DAMAGE_DONE: u64 = 0x0860_0000_0000_0621;
+pub const PVE_DAMAGE_TAKEN: u64 = 0x0860_0000_0000_061c;
+pub const SNOWBALL_ACCURACY: u64 = 0x0860_0000_0000_0064;
+pub const SNOWBALL_SHOTS_FIRED: u64 = 0x0860_0000_0000_046c;
+pub const SNOWBALL_KILL_STREAK_BEST: u64 = 0x0860_0000_0000_0472;
+pub const FREEZE_ENEMIES_FROZEN: u64 = 0x0860_0000_0000_0729;
+
+// Retail 1.74 hero-specific TAB right-side stat GUIDs (game_stats_174.json).
+pub const FINAL_BLOWS_HERO: u64 = 0x0860_0000_0000_002b;
+pub const WEAPON_ACCURACY: u64 = 0x0860_0000_0000_002f;
+pub const SCOPED_ACCURACY: u64 = 0x0860_0000_0000_0218;
+pub const UNSCOPED_ACCURACY: u64 = 0x0860_0000_0000_0411;
+pub const PRIMARY_FIRE_ACCURACY: u64 = 0x0860_0000_0000_05b1;
+pub const SECONDARY_FIRE_ACCURACY: u64 = 0x0860_0000_0000_05b5;
+pub const KILL_STREAK_BEST_HERO: u64 = 0x0860_0000_0000_0223;
+pub const DEFENSIVE_ASSISTS: u64 = 0x0860_0000_0000_03da;
+pub const OFFENSIVE_ASSISTS: u64 = 0x0860_0000_0000_03d4;
+pub const SELF_HEALING: u64 = 0x0860_0000_0000_03e6;
+pub const CRITICAL_HITS: u64 = 0x0860_0000_0000_03de;
+pub const DAMAGE_AMPLIFIED: u64 = 0x0860_0000_0000_048a;
+pub const RECON_ASSISTS: u64 = 0x0860_0000_0000_0339;
+pub const PLAYERS_RESURRECTED: u64 = 0x0860_0000_0000_026a;
+pub const PLAYERS_TELEPORTED: u64 = 0x0860_0000_0000_0288;
+pub const ENEMIES_HOOKED: u64 = 0x0860_0000_0000_020a;
+pub const ENEMIES_TRAPPED: u64 = 0x0860_0000_0000_02b9;
+pub const ENEMIES_FROZEN: u64 = 0x0860_0000_0000_02c7;
+pub const ENEMIES_SLEPT: u64 = 0x0860_0000_0000_0412;
+pub const ENEMIES_HACKED: u64 = 0x0860_0000_0000_0444;
+pub const MELEE_KILLS: u64 = 0x0860_0000_0000_0276;
+pub const PLAYERS_KNOCKED_BACK: u64 = 0x0860_0000_0000_0270;
+pub const TURRET_KILLS_TORB: u64 = 0x0860_0000_0000_0281;
+pub const TURRET_KILLS_SYM: u64 = 0x0860_0000_0000_0285;
+pub const TURRET_DAMAGE: u64 = 0x0860_0000_0000_0557;
+pub const SELF_DESTRUCT_KILLS: u64 = 0x0860_0000_0000_02bf;
+pub const MECHS_CALLED: u64 = 0x0860_0000_0000_02c3;
+pub const DYNAMITE_KILLS: u64 = 0x0860_0000_0000_0662;
+pub const BOB_KILLS: u64 = 0x0860_0000_0000_066a;
+pub const MINEFIELD_KILLS: u64 = 0x0860_0000_0000_0647;
+pub const TURRETS_DESTROYED: u64 = 0x0860_0000_0000_033d;
+
+/// All retail barrier/mitigation Damage Blocked stat GUIDs (generic + per-hero).
+pub const DAMAGE_BLOCKED_STATS: &[u64] = &[
+    0x0860_0000_0000_0254, // Generic Damage Blocked
+    0x0860_0000_0000_0259, // Reinhardt
+    0x0860_0000_0000_0272, // Winston
+    0x0860_0000_0000_0476, // Symmetra
+    0x0860_0000_0000_0225, // Zarya
+    0x0860_0000_0000_02d5, // D.Va
+    0x0860_0000_0000_02d9, // Mei
+    0x0860_0000_0000_048e, // Orisa
+    0x0860_0000_0000_0604, // Brigitte
+    0x0860_0000_0000_06a1, // Sigma
+];
+
+/// Retail 1.74 Career Profile (`062` STUStat) GUIDs for per-hero and All-Heroes persistence.
+pub mod career {
+    pub const ALL_HEROES: u64 = 0x02e0_0000_ffff_ffff;
+
+    pub const TIME_PLAYED_HERO: u64 = 0x0860_0000_0000_0021;
+    pub const TIME_PLAYED_ALL: u64 = 0x0860_0000_0000_0026;
+    pub const GAMES_PLAYED: u64 = 0x0860_0000_0000_0038;
+    pub const GAMES_WON: u64 = 0x0860_0000_0000_0039;
+
+    pub const ELIMINATIONS_HERO: u64 = 0x0860_0000_0000_001f;
+    pub const ELIMINATIONS_ALL: u64 = 0x0860_0000_0000_0025;
+    pub const ELIMINATIONS_BEST_HERO: u64 = 0x0860_0000_0000_02da;
+    pub const ELIMINATIONS_BEST_ALL: u64 = 0x0860_0000_0000_01b9;
+    pub const ELIMINATIONS_MOST_IN_LIFE: u64 = 0x0860_0000_0000_0022;
+
+    pub const DEATHS_HERO: u64 = 0x0860_0000_0000_002a;
+    pub const DEATHS_ALL: u64 = 0x0860_0000_0000_0029;
+
+    pub const FINAL_BLOWS_HERO: u64 = 0x0860_0000_0000_002b;
+    pub const FINAL_BLOWS_ALL: u64 = 0x0860_0000_0000_002c;
+    pub const FINAL_BLOWS_BEST_HERO: u64 = 0x0860_0000_0000_02db;
+    pub const FINAL_BLOWS_BEST_ALL: u64 = 0x0860_0000_0000_01e2;
+
+    pub const SOLO_KILLS_HERO: u64 = 0x0860_0000_0000_002d;
+    pub const SOLO_KILLS_ALL: u64 = 0x0860_0000_0000_002e;
+    pub const SOLO_KILLS_BEST_HERO: u64 = 0x0860_0000_0000_036c;
+    pub const SOLO_KILLS_BEST_ALL: u64 = 0x0860_0000_0000_036b;
+
+    pub const HERO_DAMAGE_HERO: u64 = 0x0860_0000_0000_04b7;
+    pub const HERO_DAMAGE_ALL: u64 = 0x0860_0000_0000_04b8;
+    pub const HERO_DAMAGE_BEST_HERO: u64 = 0x0860_0000_0000_04bb;
+    pub const HERO_DAMAGE_BEST_ALL: u64 = 0x0860_0000_0000_04ba;
+    pub const HERO_DAMAGE_MOST_IN_LIFE: u64 = 0x0860_0000_0000_04bc;
+
+    pub const ALL_DAMAGE_HERO: u64 = 0x0860_0000_0000_01bf;
+    pub const ALL_DAMAGE_ALL: u64 = 0x0860_0000_0000_00c9;
+    pub const ALL_DAMAGE_BEST_HERO: u64 = 0x0860_0000_0000_02a4;
+    pub const ALL_DAMAGE_BEST_ALL: u64 = 0x0860_0000_0000_01e3;
+
+    pub const BARRIER_DAMAGE: u64 = 0x0860_0000_0000_0515;
+    pub const BARRIER_DAMAGE_BEST_HERO: u64 = 0x0860_0000_0000_0517;
+    pub const BARRIER_DAMAGE_BEST_ALL: u64 = 0x0860_0000_0000_052a;
+
+    pub const HEALING_HERO: u64 = 0x0860_0000_0000_01c1;
+    pub const HEALING_ALL: u64 = 0x0860_0000_0000_01d1;
+    pub const HEALING_BEST_HERO: u64 = 0x0860_0000_0000_02a5;
+    pub const HEALING_BEST_ALL: u64 = 0x0860_0000_0000_01e4;
+
+    pub const DAMAGE_BLOCKED: u64 = 0x0860_0000_0000_0254;
+    pub const DAMAGE_TAKEN: u64 = 0x0860_0000_0000_0191;
+
+    pub const OBJECTIVE_KILLS_HERO: u64 = 0x0860_0000_0000_031c;
+    pub const OBJECTIVE_KILLS_ALL: u64 = 0x0860_0000_0000_0326;
+    pub const OBJECTIVE_KILLS_BEST_HERO: u64 = 0x0860_0000_0000_031e;
+    pub const OBJECTIVE_KILLS_BEST_ALL: u64 = 0x0860_0000_0000_0322;
+
+    pub const OBJECTIVE_TIME_HERO: u64 = 0x0860_0000_0000_031d;
+    pub const OBJECTIVE_TIME_ALL: u64 = 0x0860_0000_0000_0327;
+    pub const OBJECTIVE_TIME_BEST_HERO: u64 = 0x0860_0000_0000_0320;
+    pub const OBJECTIVE_TIME_BEST_ALL: u64 = 0x0860_0000_0000_0323;
+
+    pub const TIME_ON_FIRE: u64 = 0x0860_0000_0000_03cc;
+    pub const TIME_ON_FIRE_BEST_HERO: u64 = 0x0860_0000_0000_0499;
+    pub const TIME_ON_FIRE_BEST_ALL: u64 = 0x0860_0000_0000_03cb;
+
+    pub const KILL_STREAK_BEST_HERO: u64 = 0x0860_0000_0000_0223;
+    pub const KILL_STREAK_BEST_ALL: u64 = 0x0860_0000_0000_0497;
+
+    pub const MULTIKILLS: u64 = 0x0860_0000_0000_0345;
+    pub const MULTIKILL_BEST_HERO: u64 = 0x0860_0000_0000_0346;
+    pub const MULTIKILL_BEST_ALL: u64 = 0x0860_0000_0000_0348;
+
+    pub const ASSISTS_TOTAL: u64 = 0x0860_0000_0000_0527;
+    pub const DEFENSIVE_ASSISTS: u64 = 0x0860_0000_0000_03da;
+    pub const DEFENSIVE_ASSISTS_BEST: u64 = 0x0860_0000_0000_0319;
+    pub const OFFENSIVE_ASSISTS: u64 = 0x0860_0000_0000_03d4;
+    pub const OFFENSIVE_ASSISTS_BEST: u64 = 0x0860_0000_0000_031a;
+
+    pub const ENVIRONMENTAL_KILLS: u64 = 0x0860_0000_0000_0362;
+    pub const ENVIRONMENTAL_KILLS_BEST: u64 = 0x0860_0000_0000_0495;
+    pub const MELEE_FINAL_BLOWS: u64 = 0x0860_0000_0000_037f;
+    pub const MELEE_FINAL_BLOWS_BEST_HERO: u64 = 0x0860_0000_0000_03f0;
+    pub const MELEE_FINAL_BLOWS_BEST_ALL: u64 = 0x0860_0000_0000_03ed;
+    pub const CRITICAL_HIT_KILLS: u64 = 0x0860_0000_0000_017d;
+    pub const SHOTS_FIRED: u64 = 0x0860_0000_0000_0030;
+    pub const WEAPON_ACCURACY_BEST: u64 = 0x0860_0000_0000_01bb;
+    pub const TURRETS_DESTROYED: u64 = 0x0860_0000_0000_033d;
+    pub const TURRETS_DESTROYED_BEST: u64 = 0x0860_0000_0000_0494;
+
+    pub const MEDALS_GOLD: u64 = 0x0860_0000_0000_036f;
+    pub const MEDALS_SILVER: u64 = 0x0860_0000_0000_036e;
+    pub const MEDALS_BRONZE: u64 = 0x0860_0000_0000_036d;
+    pub const MEDALS_TOTAL: u64 = 0x0860_0000_0000_0373;
+    pub const CARDS: u64 = 0x0860_0000_0000_0375;
+
+    /// Returns `true` for retail `Maximum` (best-in-game / best-in-life) career stat GUIDs.
+    pub const fn is_maximum_stat(stat: u64) -> bool {
+        matches!(
+            stat,
+            ELIMINATIONS_BEST_HERO
+                | ELIMINATIONS_BEST_ALL
+                | ELIMINATIONS_MOST_IN_LIFE
+                | FINAL_BLOWS_BEST_HERO
+                | FINAL_BLOWS_BEST_ALL
+                | SOLO_KILLS_BEST_HERO
+                | SOLO_KILLS_BEST_ALL
+                | HERO_DAMAGE_BEST_HERO
+                | HERO_DAMAGE_BEST_ALL
+                | HERO_DAMAGE_MOST_IN_LIFE
+                | ALL_DAMAGE_BEST_HERO
+                | ALL_DAMAGE_BEST_ALL
+                | BARRIER_DAMAGE_BEST_HERO
+                | BARRIER_DAMAGE_BEST_ALL
+                | HEALING_BEST_HERO
+                | HEALING_BEST_ALL
+                | OBJECTIVE_KILLS_BEST_HERO
+                | OBJECTIVE_KILLS_BEST_ALL
+                | OBJECTIVE_TIME_BEST_HERO
+                | OBJECTIVE_TIME_BEST_ALL
+                | TIME_ON_FIRE_BEST_HERO
+                | TIME_ON_FIRE_BEST_ALL
+                | KILL_STREAK_BEST_HERO
+                | KILL_STREAK_BEST_ALL
+                | MULTIKILL_BEST_HERO
+                | MULTIKILL_BEST_ALL
+                | DEFENSIVE_ASSISTS_BEST
+                | OFFENSIVE_ASSISTS_BEST
+                | ENVIRONMENTAL_KILLS_BEST
+                | MELEE_FINAL_BLOWS_BEST_HERO
+                | MELEE_FINAL_BLOWS_BEST_ALL
+                | WEAPON_ACCURACY_BEST
+                | TURRETS_DESTROYED_BEST
+        )
+    }
+}
 
 const MEDAL_SLOTS: usize = 8;
 const HERO_SLOTS: usize = 6;
@@ -41,7 +235,7 @@ pub struct StatSlot {
     pub no_medal: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PlayerStats {
     values: HashMap<u64, f64>,
 }
@@ -55,8 +249,19 @@ impl PlayerStats {
         self.values.insert(stat, value);
     }
 
+    pub fn set_max(&mut self, stat: u64, value: f64) {
+        let entry = self.values.entry(stat).or_insert(0.0);
+        if value > *entry {
+            *entry = value;
+        }
+    }
+
     pub fn value(&self, stat: u64) -> f64 {
         self.values.get(&stat).copied().unwrap_or_default()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (u64, f64)> + '_ {
+        self.values.iter().map(|(&k, &v)| (k, v))
     }
 }
 
@@ -152,7 +357,7 @@ impl StatsCatalog {
                 } else {
                     record.value(stat) as f32
                 };
-                fields[stat_offset + index] = Some(ComponentValue::U64(stat));
+                fields[stat_offset + index] = Some(ComponentValue::Id(stat));
                 fields[value_offset + index] = Some(ComponentValue::F32(value));
             }
         }
@@ -189,14 +394,38 @@ pub fn on_fire_component(
     threshold: Option<f32>,
     on_fire: Option<bool>,
 ) -> Component {
-    let mut fields = vec![None; GMP_STATS_FIELDS];
-    fields[SCORE] = score.map(ComponentValue::F32);
-    fields[THRESHOLD] = threshold.map(ComponentValue::F32);
-    fields[ON_FIRE] = on_fire.map(|flag| ComponentValue::U8(u8::from(flag)));
-    Component {
-        index: GMP_STATS,
-        fields,
+    with_on_fire(
+        Component {
+            index: GMP_STATS,
+            fields: vec![None; GMP_STATS_FIELDS],
+        },
+        score,
+        threshold,
+        on_fire,
+    )
+}
+
+/// Merge On-Fire score, threshold, and active flag into an existing `GMP_STATS`
+/// component so controller updates never send duplicate component 64 entries.
+pub fn with_on_fire(
+    mut component: Component,
+    score: Option<f32>,
+    threshold: Option<f32>,
+    on_fire: Option<bool>,
+) -> Component {
+    if component.fields.len() < GMP_STATS_FIELDS {
+        component.fields.resize(GMP_STATS_FIELDS, None);
     }
+    if let Some(score) = score {
+        component.fields[SCORE] = Some(ComponentValue::F32(score));
+    }
+    if let Some(threshold) = threshold {
+        component.fields[THRESHOLD] = Some(ComponentValue::F32(threshold));
+    }
+    if let Some(flag) = on_fire {
+        component.fields[ON_FIRE] = Some(ComponentValue::U8(u8::from(flag)));
+    }
+    component
 }
 
 /// The effective flag on a fresh player controller, before any stats updates.
@@ -385,18 +614,17 @@ mod tests {
         let medals = Medals::from([(ELIMINATIONS, GOLD)]);
         let board = catalog.component(&stats, 0, Some(HERO), Some(&medals));
         let record = update(3, std::slice::from_ref(&board)).unwrap();
-        assert_eq!(record.bit_len(), 1485);
-        assert_eq!(
-            format!("{:x}", Sha256::digest(record.as_bytes())),
-            "87fc1849c25d7c6d89a8418a326436b2f4de432c535be54f299389579f027128"
-        );
+        // With compact byte-masked IDs for fields 5..=18 (retail 104319 layout),
+        // the 4 populated 3-byte IDs and 10 zero 1-byte IDs shrink the component
+        // compared to raw 8-byte u64s and keep fields 19/20/36 aligned.
+        assert_eq!(record.bit_len(), 813);
         assert_eq!(
             board.fields[MEDAL_STAT],
-            Some(ComponentValue::U64(ELIMINATIONS))
+            Some(ComponentValue::Id(ELIMINATIONS))
         );
         assert_eq!(board.fields[MEDAL_VALUE], Some(ComponentValue::F32(3.0)));
         assert_eq!(board.fields[MEDAL], Some(ComponentValue::U8(GOLD)));
-        assert_eq!(board.fields[HERO_STAT], Some(ComponentValue::U64(HEALING)));
+        assert_eq!(board.fields[HERO_STAT], Some(ComponentValue::Id(HEALING)));
         assert_eq!(board.fields[HERO_VALUE], Some(ComponentValue::F32(80.125)));
         assert_eq!(board.fields[SCORE], None);
         assert_eq!(board.fields[THRESHOLD], None);
@@ -405,7 +633,7 @@ mod tests {
         for index in 0..HERO_SLOTS {
             assert_eq!(
                 before_pick.fields[HERO_STAT + index],
-                Some(ComponentValue::U64(0))
+                Some(ComponentValue::Id(0))
             );
             assert_eq!(
                 before_pick.fields[HERO_VALUE + index],
@@ -415,9 +643,9 @@ mod tests {
         let switch_mode = catalog.component(&stats, MODE, Some(HERO), None);
         assert_eq!(
             switch_mode.fields[MEDAL_STAT + 1],
-            Some(ComponentValue::U64(0))
+            Some(ComponentValue::Id(0))
         );
-        assert_eq!(switch_mode.fields[HERO_STAT], Some(ComponentValue::U64(0)));
+        assert_eq!(switch_mode.fields[HERO_STAT], Some(ComponentValue::Id(0)));
     }
 
     #[test]

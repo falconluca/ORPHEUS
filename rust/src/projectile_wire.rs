@@ -27,24 +27,57 @@ pub fn confirmation(entity: u32, definition: u64) -> EntityUpdate {
 /// Release an acknowledged predicted projectile at its client impact point.
 /// The count-only state uses a blank baseline and a frame ahead of its flight.
 pub fn release(frame: u32, impacts: u32) -> Result<BitWriter, BitError> {
+    release_at(frame, HIDDEN_POSITION, impacts)
+}
+
+/// Explicit impact position for server-created copies. Predicted owner copies
+/// must use release(), which prevents an additional native contact effect.
+pub fn release_at(frame: u32, position: [f32; 3], impacts: u32) -> Result<BitWriter, BitError> {
+    state_at(frame, position, None, Some(impacts))
+}
+
+#[cfg(test)]
+pub(crate) fn flight_position(frame: u32, position: [f32; 3]) -> Result<BitWriter, BitError> {
+    state_at(frame, position, None, None)
+}
+
+/// A moving correction must replace the blank baseline's zero velocity.
+/// Native104319 readerD68980: presence bit, then raw XYZ at state+0x20.
+pub(crate) fn flight_motion(frame:u32,position:[f32;3],velocity:[f32;3])->Result<BitWriter,BitError> {
+    state_at(frame,position,Some(velocity),None)
+}
+
+fn state_at(frame: u32, position: [f32; 3], velocity:Option<[f32;3]>, impacts: Option<u32>) -> Result<BitWriter, BitError> {
     let mut out = BitWriter::new();
     out.bit(false); // no shot events
     out.bit(true); // one projectile state
     out.var_b(NO_BASELINE);
     out.var_b(frame.wrapping_add(1));
     out.bits(0, 2)?; // alive, no optional field at +260
-    for position in HIDDEN_POSITION {
-        out.f32(position);
-    }
-    out.bits(0, 5)?; // unchanged velocity, +88 and three lists
-    out.bit(true); // impact count
-    if impacts < 16 {
-        out.bit(true);
-        out.bits(u64::from(impacts), 4)?;
+    let pos = if position.into_iter().all(f32::is_finite) {
+        position
     } else {
-        out.bit(false);
-        out.bit(impacts < 256);
-        out.bits(u64::from(impacts), if impacts < 256 { 8 } else { 32 })?;
+        HIDDEN_POSITION
+    };
+    for coord in pos {
+        out.f32(coord);
+    }
+    out.bit(velocity.is_some());
+    if let Some(velocity)=velocity {
+        let velocity=if velocity.into_iter().all(f32::is_finite){velocity}else{[0.;3]};
+        for axis in velocity {out.f32(axis);}
+    }
+    out.bits(0, 4)?; // unchanged +88 and three lists
+    out.bit(impacts.is_some());
+    if let Some(impacts) = impacts {
+        if impacts < 16 {
+            out.bit(true);
+            out.bits(u64::from(impacts), 4)?;
+        } else {
+            out.bit(false);
+            out.bit(impacts < 256);
+            out.bits(u64::from(impacts), if impacts < 256 { 8 } else { 32 })?;
+        }
     }
     out.bits(0, 6)?; // the remaining fields match the blank state
     Ok(out)
@@ -218,6 +251,37 @@ mod tests {
             ),
         ] {
             check(&release(12345, count).unwrap(), bits, bytes);
+        }
+    }
+
+
+    #[test]
+    fn moving_corrections_supply_native_velocity_while_stopped_states_keep_blank_baseline() {
+        let fixture:serde_json::Value=serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-native-motion-state-v1.json")).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let frame=case["frame"].as_u64().unwrap() as u32;
+            let point=std::array::from_fn(|i|case["point"][i].as_f64().unwrap() as f32);
+            let velocity=std::array::from_fn(|i|case["velocity"][i].as_f64().unwrap() as f32);
+            for moving in [false,true] {
+                let payload=if moving{flight_motion(frame,point,velocity)}else{flight_position(frame,point)}.unwrap();
+                let mut input=crate::bits::BitReader::with_range(payload.as_bytes(),0,payload.bit_len()).unwrap();
+                assert!(!input.bit().unwrap()); // no shot array
+                assert!(input.bit().unwrap()); // native state present
+                assert_eq!(input.var_b().unwrap(),u32::MAX);
+                assert_eq!(input.var_b().unwrap(),frame+1);
+                assert_eq!(input.bits(2).unwrap(),0); // alive, no auxiliary state
+                assert_eq!(std::array::from_fn::<_,3,_>(|_|input.f32().unwrap()),point);
+                // Independent ordering from nativeD68980..D68C14, not the writer.
+                let decoded=if input.bit().unwrap() {
+                    std::array::from_fn(|_|input.f32().unwrap())
+                }else{[0.;3]};
+                assert_eq!(decoded,if moving{velocity}else{[0.;3]});
+                assert_eq!(input.bits(4).unwrap(),0); // +88, three variable arrays
+                assert!(!input.bit().unwrap()); // no impact counter
+                assert_eq!(input.bits(6).unwrap(),0);
+                assert_eq!(input.position(),payload.bit_len());
+            }
         }
     }
 

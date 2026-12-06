@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-hostility-filter.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "scenario": "A summoned entity's authored hostile filter evaluates candidates using its own team before its first room capture and the captured free-for-all relationship.",
+  "cases": [
+    {
+      "pet_team": 0,
+      "target_team": 1,
+      "free_for_all": false,
+      "hostile": true
+    },
+    {
+      "pet_team": 1,
+      "target_team": 1,
+      "free_for_all": false,
+      "hostile": false
+    },
+    {
+      "pet_team": 1,
+      "target_team": 1,
+      "free_for_all": true,
+      "hostile": true
+    }
+  ],
+  "expected": {
+    "self_hostile": false,
+    "invalid_target_hostile": false,
+    "unavailable_target": "unavailable",
+    "foreign_site": "unavailable"
+  },
+  "acceptance": "Headless host contract. Original-client rendering is a separate manual acceptance."
+}

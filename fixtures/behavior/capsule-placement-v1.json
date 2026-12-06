@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.authored-capsule-placement.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic",
+    "native_state": "STU_C3CA88AA",
+    "native_helper_rva": "0x00CB7820",
+    "binding_rva": "0x00C932C0",
+    "client_acceptance": false,
+    "vector_output": "m_CC27E08A",
+    "boolean_output": "m_264326B3",
+    "native_primary_query_rva": "0x00CB3800",
+    "native_local_solver_rva": "0x00CABCB0",
+    "local_solver_steps": 3,
+    "local_solver_radius_scale": 1.25,
+    "local_solver_step_seconds": 0.016666666666666666,
+    "local_solver_squared_slack": 0.004
+  },
+  "input": {
+    "point": [
+      8.0,
+      3.0,
+      -6.0
+    ],
+    "height": 2.0,
+    "radius": 0.55,
+    "vertical_offset": -1.1,
+    "obstacle": {
+      "center": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "radius": 0.5
+    },
+    "blocked_point": [
+      0.0,
+      1.1,
+      0.0
+    ],
+    "clear_point": [
+      3.0,
+      1.1,
+      0.0
+    ],
+    "adjust_point": [
+      0.0,
+      1.52,
+      0.0
+    ],
+    "deep_solid_radius": 4.0
+  },
+  "expected": {
+    "feet": [
+      8.0,
+      1.9,
+      -6.0
+    ],
+    "blocked_validity": false,
+    "owner_aim_ignored": true,
+    "local_adjustment_clears_nearby_surface": true,
+    "deep_solid_is_rejected": true
+  }
+}

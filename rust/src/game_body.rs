@@ -13,7 +13,12 @@ use crate::world::{
 };
 
 pub const CROUCHED_MOVEMENT_FLAG: u32 = 0x2;
+/// Frames past the packet tick for the own body's create movement state:
+/// ahead of client-predicted command frames (at most +16) while staying
+/// below subsequent movement records so client kept states stay live.
+pub const CREATE_LEAD: u32 = 18;
 
+#[derive(Clone, Copy)]
 pub struct BodyCreate<'a> {
     pub entity: u32,
     pub hero: &'a Hero,
@@ -56,6 +61,15 @@ pub fn yaw_rotation(yaw: f64) -> [f32; 4] {
 /// Capture the ordered components, skin and pose once so budget probes and
 /// reliable retries serialize the same entity lifetime.
 pub fn body_create(input: BodyCreate<'_>, view: BodyView<'_>, pools: &PoolCatalog) -> EntityUpdate {
+    body_create_with_pet_owner(input, view, pools, None)
+}
+
+pub(crate) fn body_create_with_pet_owner(
+    input: BodyCreate<'_>,
+    view: BodyView<'_>,
+    pools: &PoolCatalog,
+    pet_owner: Option<u32>,
+) -> EntityUpdate {
     let health = input.vitals.map_or_else(
         || pools.body_pools(input.hero.guid).vitals().component(),
         Vitals::component,
@@ -71,7 +85,13 @@ pub fn body_create(input: BodyCreate<'_>, view: BodyView<'_>, pools: &PoolCatalo
             fields: vec![Some(ComponentValue::Id(input.hero.guid))],
         },
     ];
-    let movement = match view {
+    if let Some(owner) = pet_owner {
+        components.push(Component {
+            index: 72,
+            fields: vec![Some(ComponentValue::Entity(owner))],
+        });
+    }
+    let (movement, frame_lead) = match view {
         BodyView::Owner { pose, leases } => {
             if !leases.is_empty() {
                 components.push(Component {
@@ -79,15 +99,16 @@ pub fn body_create(input: BodyCreate<'_>, view: BodyView<'_>, pools: &PoolCatalo
                     fields: vec![Some(ComponentValue::Leases(leases.to_vec()))],
                 });
             }
-            pose
+            (pose, Some(CREATE_LEAD))
         }
-        BodyView::Observer => None,
+        BodyView::Observer => (None, None),
     };
     let mut definition = Create::new(input.hero.body, components);
     definition.position = input.position.map(|position| position as f32);
     definition.rotation = yaw_rotation(f64::from(input.yaw));
     definition.skin = input.skin;
     definition.movement = movement;
+    definition.frame_lead = frame_lead;
     EntityUpdate {
         entity: input.entity,
         operation: Some(Operation::Create(Box::new(definition))),
@@ -138,6 +159,7 @@ mod tests {
         let source = Movement {
             position: [54.56640625, 1.125, 42.1474609375],
             yaw: -31010,
+            body_pitch: 0,
             pitch: -1234,
             velocity: [0.125, -0.5, 5.5],
             flags: CROUCHED_MOVEMENT_FLAG | 0x2000,
@@ -151,6 +173,7 @@ mod tests {
             spring: [125, 73],
             spring_speed: 2.0,
             fall: 0.25,
+            parent: None,
         };
         let pose = owner_pose(source);
         assert_eq!(
@@ -189,6 +212,7 @@ mod tests {
         let definition = definition(&update);
         assert_eq!(definition.flags, WITH_SCALE | WITH_TRANSFORM);
         assert_eq!(definition.frame_back, 1);
+        assert_eq!(definition.frame_lead, Some(CREATE_LEAD));
         assert_eq!(definition.movement, update.movement);
         assert_eq!(
             definition
@@ -211,7 +235,7 @@ mod tests {
         let packet = frame(1200, 900, &[], &[], &[&update]).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&packet)),
-            "44d49b099d2766c02592e1dd41acef3d53b1d41c10bd6c9edb173755d683dbab"
+            "b1fe0f3418df88a3f2c3f5928b48b4f7f120da62471ac589286fc9a67a144e29"
         );
         lease[0].start = 9;
         assert_eq!(create(3, definition).unwrap(), record);

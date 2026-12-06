@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "target_build": "104319",
+  "hero": "D.Va",
+  "scenario": "A stationary mech ejects its pilot and detonates once while the pilot remains playable",
+  "mech": "0x0400000000000407",
+  "pilot": "0x040000000000040A",
+  "fuse_ticks": 186,
+  "expected_pilot_health": 150,
+  "casts": 1,
+  "target_distance": 4.0
+}

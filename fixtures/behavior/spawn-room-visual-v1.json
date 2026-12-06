@@ -1,0 +1,10 @@
+{
+  "build": 104319,
+  "description": "Synthetic modeled boundaries with native visibility flags and one mode-limited placement",
+  "map": "0x080000000000AAAA",
+  "mode": "0x0230000000000003",
+  "spawn_room_visuals": [
+    {"placeable": 17, "graph": 246, "hidden": [false, true], "modes": null},
+    {"placeable": 19, "graph": 3443, "hidden": [true, false], "modes": ["0x0230000000000003"]}
+  ]
+}

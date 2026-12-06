@@ -87,6 +87,8 @@ fn view_query_ranks_visible_actors_and_rejects_unavailable_profiles() {
     let mut query = ViewTargetQuery {
         source,
         offset: [0.0, 1.0, 0.0],
+        eye_heading: None,
+        eye_pitch: None,
         range: 23.0,
         aperture: 34.0,
         limit: 8,
@@ -120,4 +122,94 @@ fn view_query_ranks_visible_actors_and_rejects_unavailable_profiles() {
     let frame = room.capture_spatial_frame(101).unwrap().unwrap();
     query.sight = Some(&actor);
     assert_eq!(frame.view_targets(&query), Some(listed("blocked_order")));
+
+    query.sight = None;
+    query.eye_heading = data["explicit_eye_heading"].as_f64();
+    query.profile = 0;
+    assert_eq!(
+        frame.view_targets(&query),
+        Some(listed("explicit_eye_order"))
+    );
+    query.sight = Some(&unobstructed);
+    query.profile = 0x0690_0000_0000_ff11;
+    query.eye_pitch = data["pitch_above_targets"].as_f64();
+    assert_eq!(frame.view_targets(&query), Some(Vec::new()));
+}
+
+#[test]
+fn native_signed_health_ranking_selects_the_wounded_actor_and_keeps_component_penalty() {
+    use crate::game_combat::script_requests::ActorHealthSnapshot;
+    let fixture:Json=serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/view-target-health-ranking-v1.json")).unwrap();
+    let config=&fixture["metric"];
+    let ranking=serde_json::json!({
+        "$":"STU_2399BBA2",
+        "m_84E5DE4E":{"$":"STU_153DF0E5",
+            "m_9EAAA93E":{"$":"STUConfigVarFloat","m_value":config["minimum"]},
+            "m_66B151A2":{"$":"STUConfigVarFloat","m_value":config["maximum"]}},
+        "m_weight":{"$":"STUConfigVarFloat","m_value":config["weight"]}
+    });
+    let term=Score::parse(&ranking).expect("native signed health rank must be admitted");
+    let camera=Camera::new([0.;3],[0.,1.5,0.],[0,0],[0.,1.5,0.]);
+    let pose=TargetPose {feet:[0.,0.,6.],radius:0.4,height:1.8,eye:1.5};
+    let health=|total:f64,max_total:f64|ActorHealthSnapshot {
+        total,max_total,health:total,max_health:max_total,armour:0.,max_armour:0.,
+        shields:0.,max_shields:0.
+    };
+    for case in fixture["cases"].as_array().unwrap() {
+        let pools=case["health"].as_f64().map(|hp|health(hp,case["maximum"].as_f64().unwrap()));
+        let actual=term.evaluate(&camera,pose,pools);
+        assert!((actual-case["score"].as_f64().unwrap()).abs()<1e-9,"{}: {actual}",case["name"]);
+    }
+    let mut room=RoomSimulation::new(Vec::new()).unwrap();
+    room.enable_spatial_queries(false,Arc::new(crate::game_combat::tests::fixture_ground()),RoomSpatialNeeds::Queries);
+    room.enable_spatial_actor_rays(Arc::new(MoverCatalog::default()));
+    let source=fixture["query"]["source"].as_u64().unwrap() as u32;
+    for (slot,(entity,z)) in [(source,0.),(9501,6.),(9502,6.)].into_iter().enumerate() {
+        let mover=Mover::new(MoverSettings::default(),Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+            [0.,0.,z],0,0x18).unwrap();
+        room.spawn_player_body(PlayerBodyState::new(BodyId{entity,generation:1},entity+1000,
+            slot as u8,0,1,mover,None,100,None)).unwrap();
+    }
+    let mut frame=room.capture_spatial_frame(100).unwrap().unwrap().as_ref().clone();
+    for actor in fixture["query"]["actors"].as_array().unwrap() {
+        frame.script_targets.get_mut(&(actor[0].as_u64().unwrap() as u32)).unwrap().health_snapshot=
+            Some(health(actor[1].as_f64().unwrap(),actor[2].as_f64().unwrap()));
+    }
+    let ranks=serde_json::json!({"$":"STU_B61DA2A5","m_503F0304":[ranking.clone()]});
+    let mut query=ViewTargetQuery {
+        source,offset:[0.,1.5,0.],eye_heading:Some(0.),eye_pitch:Some(0.),range:20.,aperture:20.,
+        limit:2,profile:0,masks:[0,0,0],ranking:&ranks,sight:None
+    };
+    assert_eq!(frame.view_targets(&query),Some(vec![9502,9501]));
+    query.limit=1;
+    assert_eq!(frame.view_targets(&query),Some(vec![9502]));
+    frame.script_targets.get_mut(&9502).unwrap().health_snapshot=None;
+    assert_eq!(frame.view_targets(&query),Some(vec![9501]),
+        "an actor without native health must receive the100-point penalty");
+    let mut invalid=ranking.clone();
+    invalid["m_84E5DE4E"]["m_66B151A2"]["m_value"]=serde_json::json!(0);
+    assert!(Score::parse(&invalid).is_none(),"an empty normalization span is malformed");
+    invalid=ranking.clone();
+    invalid["m_84E5DE4E"]["unexpected"]=serde_json::json!(1);
+    assert!(Score::parse(&invalid).is_none(),"unknown authored fields cannot silently change scoring");
+}
+
+#[test]
+fn a_capsule_intersecting_the_aim_axis_stays_inside_the_authored_cone() {
+    let fixture:Json=serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/view-target-capsule-cone-v1.json")).unwrap();
+    let input=&fixture["input"];
+    let vec3=|v:&Json|serde_json::from_value::<Vec3>(v.clone()).unwrap();
+    let camera=Camera::new(vec3(&input["source_feet"]),vec3(&input["source_eye"]),[0,0],
+        vec3(&input["offset"]));
+    let cosine=(input["aperture_degrees"].as_f64().unwrap().to_radians()*0.5).cos();
+    for case in fixture["cases"].as_array().unwrap() {
+        let target=TargetPose {
+            feet:vec3(&case["feet"]),height:input["height"].as_f64().unwrap(),
+            radius:input["radius"].as_f64().unwrap(),eye:input["eye"].as_f64().unwrap()
+        };
+        assert_eq!(camera.contains(target,input["range"].as_f64().unwrap(),cosine),
+            case["admit"].as_bool().unwrap(),"{}",case["name"]);
+    }
 }

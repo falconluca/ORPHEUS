@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "evidence": "prepared-rust-input-and-physical-reports",
+  "build": 104319,
+  "authored": {
+    "genji_graph": 931,
+    "deflect_pos": 18,
+    "weapon_graph": 356,
+    "primary_pos": 30,
+    "projectile": "0x0400000000000236",
+    "loadout": "0x0B90000000000034",
+    "primary_logical_button": 20,
+    "primary_links": [
+      [
+        27,
+        "m_80AF45FB",
+        123
+      ],
+      [
+        123,
+        "m_topSubgraphPlug",
+        68
+      ],
+      [
+        68,
+        "m_outPlug",
+        50
+      ],
+      [
+        50,
+        "m_falsePlug",
+        65
+      ],
+      [
+        65,
+        "m_outPlug",
+        52
+      ],
+      [
+        52,
+        "m_outPlug",
+        30
+      ],
+      [
+        50,
+        "m_truePlug",
+        66
+      ],
+      [
+        66,
+        "m_outPlug",
+        51
+      ],
+      [
+        51,
+        "m_outPlug",
+        30
+      ]
+    ]
+  },
+  "input": {
+    "place_frame": 70,
+    "wound_frame": 80,
+    "cast_frame": 85,
+    "shot_frame": 100,
+    "end_frame": 250,
+    "deflect_buttons": 16,
+    "fire_buttons": 1,
+    "shooter_forward": 8.0,
+    "target_forward": 6.0,
+    "target_side": 8.0,
+    "target_health": 20.0,
+    "minimum_flight_frames": 8
+  },
+  "controls": [
+    "same shot without E",
+    "shooter is distinct from aimed third target",
+    "real authored Deflect state and native stream receipt",
+    "same physical batch continues before third-target damage",
+    "weapon loadout and effective Genji killer retained",
+    "Actual remote actor creates and movement traverse room egress before contact; no manually marked created/visible actors."
+  ],
+  "scope": "headless authored input, physical flight, damage and received state; original-client rendering remains unverified"
+}

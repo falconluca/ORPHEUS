@@ -5,7 +5,7 @@ use crate::{
     game_content::{JUNKENSTEIN_MAP, JunkensteinCard, MapCatalog},
     game_egress::{DeliveryReport, PacketDelivery, RecordSource},
     game_parameters::{CLIENT_GAME_MESSAGE, PICK_HERO},
-    junkenstein_validation::JunkensteinValidation,
+    pve_encounter::validation::JunkensteinValidation,
     scene_assets::SceneAssets,
     script_enemy::EnemyDamage,
 };
@@ -20,6 +20,7 @@ fn acknowledge_ready(world: &mut WorldDelivery, scene: &PreparedScene) {
         world.acknowledge(
             DeliveryReport {
                 requeued_reliable: 0,
+                owner_correction: None,
                 packets: vec![PacketDelivery {
                     sequence: 0,
                     arrived: true,
@@ -73,6 +74,7 @@ fn configured_cassidy_immunity_routes_real_room_damage_and_death_notices() {
         peer.world.start(&scene, &viewer, FIRST_TICK).unwrap();
         acknowledge_ready(&mut peer.world, &scene);
         peer.world.queue_game_message(
+            scene.heroes(),
             FIRST_TICK,
             Duration::ZERO,
             Message {
@@ -109,6 +111,7 @@ fn configured_cassidy_immunity_routes_real_room_damage_and_death_notices() {
             players: vec![Player {
                 info: player().pop().unwrap(),
                 entity: owner,
+                room_slot: None,
                 gone: false,
             }],
             members: IndexMap::from([(
@@ -120,7 +123,7 @@ fn configured_cassidy_immunity_routes_real_room_damage_and_death_notices() {
             )]),
             world: Some(RoomWorld {
                 scene: Box::new(scene),
-                card: PlayerCard::default(),
+                cards: vec![PlayerCard::default()],
                 patrol: PatrolScript::load().unwrap(),
                 patrol_generation: 0,
             }),

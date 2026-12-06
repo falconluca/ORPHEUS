@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "case_id": "script-radian-trigonometry-v1",
+  "target_build": 104319,
+  "evidence": "synthetic expressions; native104319 dispatch and call paths verified separately",
+  "source": {
+    "runtime_image_sha256": "3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d",
+    "interpreter_rva": "0x1B81210",
+    "dispatch_table_rva": "0x1B85460",
+    "sine_handler_rva": "0x1B8382F",
+    "cosine_handler_rva": "0x1B83881",
+    "native_to_float_rva": "0xF64C80",
+    "radian_sine_callee_rva": "0x2501350",
+    "radian_cosine_callee_rva": "0x2500E50",
+    "note": "42/43 pass the float32 operand without degrees conversion;46/47 multiply by float32 pi/180 before the same callees.44 is intentionally excluded pending tangent pole behavior."
+  },
+  "scalar_cases": [
+    {
+      "opcode": 42,
+      "radians": 0.0,
+      "expected": 0.0,
+      "expected_bits": "0x00000000"
+    },
+    {
+      "opcode": 42,
+      "radians": 1.0,
+      "expected": 0.8414709568023682,
+      "expected_bits": "0x3F576AA4"
+    },
+    {
+      "opcode": 42,
+      "radians": -1.0,
+      "expected": -0.8414709568023682,
+      "expected_bits": "0xBF576AA4"
+    },
+    {
+      "opcode": 42,
+      "radians": 0.5,
+      "expected": 0.4794255495071411,
+      "expected_bits": "0x3EF57744"
+    },
+    {
+      "opcode": 42,
+      "radians": 1.5707963267948966,
+      "expected": 1.0,
+      "expected_bits": "0x3F800000"
+    },
+    {
+      "opcode": 42,
+      "radians": -1.5707963267948966,
+      "expected": -1.0,
+      "expected_bits": "0xBF800000"
+    },
+    {
+      "opcode": 42,
+      "radians": 3.141592653589793,
+      "expected": -8.742277657347586e-08,
+      "expected_bits": "0xB3BBBD2E"
+    },
+    {
+      "opcode": 42,
+      "radians": 6.283185307179586,
+      "expected": 1.7484555314695172e-07,
+      "expected_bits": "0x343BBD2E"
+    },
+    {
+      "opcode": 42,
+      "radians": null,
+      "expected": 0.0,
+      "expected_bits": "0x00000000"
+    },
+    {
+      "opcode": 43,
+      "radians": 0.0,
+      "expected": 1.0,
+      "expected_bits": "0x3F800000"
+    },
+    {
+      "opcode": 43,
+      "radians": 1.0,
+      "expected": 0.5403022766113281,
+      "expected_bits": "0x3F0A5140"
+    },
+    {
+      "opcode": 43,
+      "radians": -1.0,
+      "expected": 0.5403022766113281,
+      "expected_bits": "0x3F0A5140"
+    },
+    {
+      "opcode": 43,
+      "radians": 0.5,
+      "expected": 0.8775825500488281,
+      "expected_bits": "0x3F60A940"
+    },
+    {
+      "opcode": 43,
+      "radians": 1.5707963267948966,
+      "expected": -4.371138828673793e-08,
+      "expected_bits": "0xB33BBD2E"
+    },
+    {
+      "opcode": 43,
+      "radians": -1.5707963267948966,
+      "expected": -4.371138828673793e-08,
+      "expected_bits": "0xB33BBD2E"
+    },
+    {
+      "opcode": 43,
+      "radians": 3.141592653589793,
+      "expected": -1.0,
+      "expected_bits": "0xBF800000"
+    },
+    {
+      "opcode": 43,
+      "radians": 6.283185307179586,
+      "expected": 1.0,
+      "expected_bits": "0x3F800000"
+    },
+    {
+      "opcode": 43,
+      "radians": null,
+      "expected": 1.0,
+      "expected_bits": "0x3F800000"
+    }
+  ],
+  "vector": {
+    "radians": 0.75,
+    "vertical": 2.25,
+    "expected": [
+      0.681638777256012,
+      2.25,
+      0.7316888570785522
+    ],
+    "expected_bits": [
+      "0x3F2E7FE1",
+      "0x40100000",
+      "0x3F3B4FF6"
+    ]
+  },
+  "excluded_opcodes": [
+    44
+  ],
+  "golden_encoding": "expected_bits are canonical IEEE754 binary32; decimal JSON is display-only and may parse to an adjacent binary64 before narrowing."
+}

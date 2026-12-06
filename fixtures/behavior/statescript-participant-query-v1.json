@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript-participant-query-v1",
+  "target_build": 104319,
+  "source": 2684354817,
+  "real_participant": 2684354816,
+  "pve_controller": 3221291264,
+  "evidence": "native 104319 participant operand CF0660->D0CAE0/component74 helper BCB8E0; Python entity_queries.py preserves the initial value on an absent participant. IDs below are synthetic.",
+  "cases": [
+    {
+      "name": "body to real scene participant",
+      "participant": 2684354816,
+      "initial": null
+    },
+    {
+      "name": "known absence returns native unset",
+      "participant": 0,
+      "initial": null
+    },
+    {
+      "name": "known absence preserves nonnull caller initial",
+      "participant": 0,
+      "initial": 73
+    },
+    {
+      "name": "unavailable host is not known absence",
+      "participant": null,
+      "initial": 73,
+      "unavailable": true
+    }
+  ],
+  "acceptance": [
+    "Participant lookup uses actual scene participant bindings, not owning/current controller inference.",
+    "Known unbound/retired/PVE entity yields Some(0); unknown host/entity yields None.",
+    "Native absence preserves caller initial; the default caller initial is Null.",
+    "Do not fabricate a participant for an NPC that merely has an AI/controller relation."
+  ]
+}

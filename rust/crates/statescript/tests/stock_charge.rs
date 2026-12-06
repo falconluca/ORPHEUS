@@ -93,6 +93,89 @@ fn meter(body: &Component) -> f64 {
     to_float(&body.snapshot().unwrap().variables[&METER])
 }
 
+#[test]
+#[ignore = "requires a 104319 graph pack and playable hero catalog in ORPHEUS_RUNTIME_DIR"]
+fn prepared_stock_charge_entries_use_each_playable_bodys_authored_cap() {
+    use orpheus_runtime::format::asset_guid;
+
+    const TARGET: u32 = 703;
+    let data = PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap()).join("data");
+    let graphs = Arc::new(GraphStore::load(data.join("game_graphs_174.json.gz")).unwrap());
+    let catalog: Json =
+        serde_json::from_reader(File::open(data.join("game_heroes_174.json")).unwrap()).unwrap();
+    let heroes = catalog.as_object().unwrap();
+    assert_eq!(heroes.len(), 32);
+    let mut world = ChargeHost {
+        mode_variables: graphs.mode_variables(PRACTICE_MODE).unwrap(),
+        outgoing: Vec::new(),
+        target: Some(TARGET),
+    };
+    for hero in heroes.values() {
+        let definition = &graphs.bodies()[&asset_guid(&hero["body"]).unwrap()];
+        let roots = body_roots(definition).unwrap();
+        let parent = roots.iter().find(|root| root.graph == 0x004b).unwrap();
+        let cap = &parent.variables[&METER_CAP];
+        let maximum = to_float(cap);
+        assert!(maximum > 9.0 && maximum.is_finite(), "{}", definition.name);
+        // Isolate the stock receiver and inject four separate events at unit scale.
+        let mut body = Component::start(
+            Arc::clone(&graphs),
+            OWNER,
+            Variables::from([
+                (METER_CAP, cap.clone()),
+                (METER, Value::Float(0.0)),
+                (ADMITTED, Value::Bool(true)),
+                (INHIBITED, Value::Bool(false)),
+                (9532, Value::Float(1.0)),
+                (13022, Value::Float(1.0)),
+            ]),
+            vec![Root::listener(ROOT, GRAPH, None)],
+            0,
+            &mut world,
+            MAX_INIT_WORK,
+        )
+        .unwrap();
+        let hit = |amount| {
+            Variables::from([
+                (0x13, Value::Float(amount)),
+                (0x15, Value::Entity(TARGET)),
+                (0x3d, Value::Array(Vec::new())),
+            ])
+        };
+        let mut damage = hit(2.0);
+        damage.insert(0x624, Value::Array(Vec::new()));
+        // The stock 0148 entry tests its tag array before forwarding the amount.
+        let mut tagged = hit(3.0);
+        tagged.insert(
+            0x3d,
+            Value::Array(vec![Value::Asset(0x0d80_0000_0000_090d)]),
+        );
+        let heal = Variables::from([
+            (0x3f, Value::Entity(TARGET)),
+            (0x40, Value::Float(4.0)),
+            (0x41, Value::Array(Vec::new())),
+        ]);
+        let bonus = Variables::from([(BONUS_AMOUNT, Value::Float(maximum))]);
+        for (topic, parameters, expected) in [
+            (0x0240_0000_0000_0012, damage, 2.0),
+            (0x0240_0000_0000_0148, hit(3.0), 2.0),
+            (0x0240_0000_0000_0148, tagged, 5.0),
+            (0x0240_0000_0000_0044, heal, 9.0),
+            (BONUS, bonus, maximum),
+        ] {
+            assert_eq!(body.queue_message(ROOT, topic, parameters).unwrap(), 1);
+            body.run_now(&mut world).unwrap();
+            assert_eq!(meter(&body), expected, "{} {topic:#x}", definition.name);
+            let diagnostics = &body.snapshot().unwrap().diagnostics;
+            assert!(
+                diagnostics.is_empty(),
+                "{} {topic:#x}: {diagnostics:?}",
+                definition.name
+            );
+        }
+    }
+}
+
 fn wait_deadline(body: &Component) -> Option<u64> {
     let snapshot = body.snapshot().unwrap();
     let mut waits = snapshot

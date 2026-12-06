@@ -2,7 +2,7 @@
   "schema_version": 1,
   "case_id": "script-stat-action-facts.synthetic.v1",
   "source": {
-    "basis": "Invented stat assets and graph locations. A caller-bound time check observes the authored continuation."
+    "basis": "Invented stat assets and graph locations. A caller-bound time check observes the authored continuation. Participant selectors are dormant only when the host confirms the entire stats service is absent; real stat writes remain unsupported."
   },
   "evidence": "synthetic-rust",
   "input": [
@@ -15,8 +15,18 @@
         "m_stat": "0x086000000000B091",
         "m_amount": {
           "$": "STU_919FD47C",
-          "m_configVars": [{"$": "fixture.unavailable_stat_amount"}],
-          "m_expression": {"m_opcodes": [14, 0, 0]}
+          "m_configVars": [
+            {
+              "$": "fixture.unavailable_stat_amount"
+            }
+          ],
+          "m_expression": {
+            "m_opcodes": [
+              14,
+              0,
+              0
+            ]
+          }
         }
       },
       "expected_admission": true,
@@ -28,8 +38,14 @@
       "player_stats_available": false,
       "linked": true,
       "fields": {
-        "m_stats": ["0x086000000000B091", "0x086000000000B092"],
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5}
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
       },
       "expected_admission": true,
       "expected_transition": true
@@ -41,7 +57,11 @@
       "linked": false,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_amount": {"$": "STUConfigVarDynamic", "m_identifier": 171, "m_60DB8F99": 0}
+        "m_amount": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 171,
+          "m_60DB8F99": 0
+        }
       },
       "expected_admission": true,
       "expected_transition": false
@@ -53,7 +73,10 @@
       "linked": true,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5}
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
       },
       "expected_admission": false,
       "expected_transition": false
@@ -65,7 +88,10 @@
       "linked": true,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5}
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
       },
       "expected_admission": false,
       "expected_transition": false
@@ -77,7 +103,10 @@
       "linked": true,
       "fields": {
         "m_stat": "0x0D8000000000B091",
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5}
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
       },
       "expected_admission": false,
       "expected_transition": false
@@ -89,8 +118,15 @@
       "linked": true,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5},
-        "m_targets": {"$": "STUConfigVarDynamic", "m_identifier": 172, "m_60DB8F99": 0}
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        },
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 172,
+          "m_60DB8F99": 0
+        }
       },
       "expected_admission": false,
       "expected_transition": false
@@ -102,9 +138,19 @@
       "player_stats_service_available": false,
       "linked": true,
       "fields": {
-        "m_stats": ["0x086000000000B091", "0x086000000000B093"],
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 4},
-        "m_targets": {"$": "STUConfigVarDynamic", "m_identifier": 172, "m_60DB8F99": 0}
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B093"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 4
+        },
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 172,
+          "m_60DB8F99": 0
+        }
       },
       "expected_admission": true,
       "expected_transition": true
@@ -117,21 +163,345 @@
       "linked": true,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 4},
-        "m_targets": {"$": "STUConfigVarDynamic", "m_identifier": 172, "m_60DB8F99": 0}
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 4
+        },
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 172,
+          "m_60DB8F99": 0
+        }
       },
       "expected_admission": false,
       "expected_transition": false
     },
     {
-      "name": "conflicting stat selectors",
+      "name": "one primary and one additional stat with an absent service",
       "graph": 61008,
       "player_stats_available": false,
       "linked": true,
       "fields": {
         "m_stat": "0x086000000000B091",
-        "m_stats": ["0x086000000000B092"],
-        "m_amount": {"$": "STUConfigVarInt", "m_value": 5}
+        "m_stats": [
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
+      },
+      "expected_admission": true,
+      "expected_transition": true
+    },
+    {
+      "name": "malformed additional stat alongside a valid primary",
+      "graph": 61009,
+      "player_stats_available": false,
+      "linked": true,
+      "fields": {
+        "m_stat": "0x086000000000B091",
+        "m_stats": [
+          "0x054000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 5
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "participant dynamic target is dormant without a stats service",
+      "graph": 61011,
+      "server_only": false,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STU_919FD47C",
+          "m_configVars": [
+            {
+              "$": "fixture.unavailable_stat_amount"
+            }
+          ],
+          "m_expression": {
+            "m_opcodes": [
+              14,
+              0,
+              0
+            ]
+          }
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": true,
+      "expected_transition": true
+    },
+    {
+      "name": "participant self target still uses the service guard",
+      "graph": 61012,
+      "server_only": false,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STU_919FD47C",
+          "m_configVars": [
+            {
+              "$": "fixture.unavailable_stat_amount"
+            }
+          ],
+          "m_expression": {
+            "m_opcodes": [
+              14,
+              0,
+              0
+            ]
+          }
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STU_B5A0CAF0",
+            "m_EE729DCB": 0
+          }
+        }
+      },
+      "expected_admission": true,
+      "expected_transition": true
+    },
+    {
+      "name": "relocated participant target has no graph or variable special case",
+      "graph": 63301,
+      "server_only": false,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STU_919FD47C",
+          "m_configVars": [
+            {
+              "$": "fixture.unavailable_stat_amount"
+            }
+          ],
+          "m_expression": {
+            "m_opcodes": [
+              14,
+              0,
+              0
+            ]
+          }
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 901,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": true,
+      "expected_transition": true
+    },
+    {
+      "name": "participant target needs known service absence",
+      "graph": 61013,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": null,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "present participant stats service still requires a writer",
+      "graph": 61014,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": true,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "zero participant dynamic identifier is not admitted",
+      "graph": 61015,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 0,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "participant selector rejects unrelated fields",
+      "graph": 61016,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          },
+          "m_unrecognized": 0
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "participant inner selector rejects unrelated fields",
+      "graph": 61017,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0,
+            "m_unrecognized": 0
+          }
+        }
+      },
+      "expected_admission": false,
+      "expected_transition": false
+    },
+    {
+      "name": "participant selector rejects a numeric entity operand",
+      "graph": 61018,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "linked": true,
+      "fields": {
+        "m_stats": [
+          "0x086000000000B091",
+          "0x086000000000B092"
+        ],
+        "m_amount": {
+          "$": "STUConfigVarInt",
+          "m_value": 1
+        },
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarInt",
+            "m_value": 273
+          }
+        }
       },
       "expected_admission": false,
       "expected_transition": false

@@ -209,6 +209,9 @@ pub fn mode_rules(
 
 /// The lifetime list followed by the selected season's two career categories.
 /// The roster is the collection's ordered catalog, shared with other login messages.
+///
+/// Serves the player's real persisted `profile.career` per-hero & `ALL_HEROES` stats once
+/// matches have been recorded, falling back to the starter preview only for blank profiles.
 pub fn career_stats(
     profile: &Profile,
     heroes: &[u64],
@@ -221,13 +224,24 @@ pub fn career_stats(
             "empty career hero catalog",
         ));
     }
-    let main = explicit_hero(&profile.lobby_hero, heroes, items).unwrap_or_else(|| {
-        heroes[crc32fast::hash(profile.player_name.as_bytes()) as usize % heroes.len()]
-    });
-    let played: IndexMap<_, _> = std::iter::once(main)
-        .chain(heroes.iter().copied().filter(|&hero| hero != main))
-        .zip([500., 50., 40., 30., 20.])
-        .map(|(hero, hours)| (hero, vec![stat(TIME_PLAYED, hours * 3600.)]))
+    let saved_all = parse_saved_career(&profile.career);
+    let mut all_modes: IndexMap<u64, IndexMap<u64, f64>> = if !saved_all.is_empty() {
+        saved_all
+    } else {
+        let main = explicit_hero(&profile.lobby_hero, heroes, items).unwrap_or_else(|| {
+            heroes[crc32fast::hash(profile.player_name.as_bytes()) as usize % heroes.len()]
+        });
+        std::iter::once(main)
+            .chain(heroes.iter().copied().filter(|&hero| hero != main))
+            .zip([500., 50., 40., 30., 20.])
+            .map(|(hero, hours)| (hero, IndexMap::from([(TIME_PLAYED, hours * 3600.)])))
+            .collect()
+    };
+
+    let played_order: Vec<u64> = all_modes
+        .keys()
+        .copied()
+        .filter(|&hero| hero != crate::game_stats::career::ALL_HEROES)
         .collect();
 
     let mut won = IndexMap::new();
@@ -236,7 +250,7 @@ pub fn career_stats(
         if wins == 0 {
             continue;
         }
-        if let Some(hero) = played.keys().chain(heroes).copied().find(|hero| {
+        if let Some(hero) = played_order.iter().chain(heroes).copied().find(|hero| {
             items
                 .hero_classes
                 .get(hero)
@@ -247,19 +261,94 @@ pub fn career_stats(
         }
     }
 
-    let mut all_modes = played;
-    let mut seasonal = IndexMap::new();
+    let mut seasonal: IndexMap<u64, IndexMap<u64, f64>> = profile
+        .career_modes
+        .get("competitive")
+        .and_then(serde_json::Value::as_object)
+        .map(parse_saved_career)
+        .unwrap_or_default();
+
     for (hero, wins) in won {
-        let wins = stat(MATCHES_WON, f64::from(wins));
-        all_modes.entry(hero).or_default().push(wins.clone());
-        seasonal.insert(hero, vec![wins]);
+        let wins = f64::from(wins);
+        all_modes
+            .entry(hero)
+            .or_default()
+            .entry(MATCHES_WON)
+            .and_modify(|existing| *existing = existing.max(wins))
+            .or_insert(wins);
+        seasonal
+            .entry(hero)
+            .or_default()
+            .entry(MATCHES_WON)
+            .and_modify(|existing| *existing = existing.max(wins))
+            .or_insert(wins);
     }
+
+    let to_wire = |map: IndexMap<u64, IndexMap<u64, f64>>| -> IndexMap<u64, Vec<Value>> {
+        map.into_iter()
+            .map(|(hero, stats)| {
+                let list = stats
+                    .into_iter()
+                    .filter(|&(_, value)| value.is_finite() && value > 0.0)
+                    .map(|(guid, value)| stat(guid, value))
+                    .collect();
+                (hero, list)
+            })
+            .collect()
+    };
+
+    let all_wire = to_wire(all_modes);
+    let seasonal_wire = to_wire(seasonal);
     let key = (season.number << 16) | SEASON_KIND;
     Ok(vec![
-        category(all_modes, 0),
-        category(seasonal.clone(), key),
-        category(seasonal, key | SEASON_FLAG),
+        category(all_wire, 0),
+        category(seasonal_wire.clone(), key),
+        category(seasonal_wire, key | SEASON_FLAG),
     ])
+}
+
+fn parse_saved_career(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> IndexMap<u64, IndexMap<u64, f64>> {
+    use crate::game_stats::career::ALL_HEROES;
+    let mut rows: Vec<(u64, f64, IndexMap<u64, f64>)> = Vec::new();
+    let mut all_heroes_row: Option<IndexMap<u64, f64>> = None;
+    for (hero_key, value) in map {
+        let Some(hero_guid) = crate::accounts::parse_guid(hero_key) else {
+            continue;
+        };
+        let Some(obj) = value.as_object() else {
+            continue;
+        };
+        let mut stats_pairs: Vec<(u64, f64)> = obj
+            .iter()
+            .filter_map(|(stat_key, val)| {
+                let guid = crate::accounts::parse_guid(stat_key)?;
+                let amount = val.as_f64()?;
+                (amount.is_finite() && amount > 0.0).then_some((guid, amount))
+            })
+            .collect();
+        if stats_pairs.is_empty() {
+            continue;
+        }
+        stats_pairs.sort_by_key(|&(guid, _)| guid);
+        let stats: IndexMap<u64, f64> = stats_pairs.into_iter().collect();
+        if hero_guid == ALL_HEROES {
+            all_heroes_row = Some(stats);
+        } else {
+            let time = stats.get(&TIME_PLAYED).copied().unwrap_or(0.0);
+            rows.push((hero_guid, time, stats));
+        }
+    }
+    rows.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut ordered = IndexMap::new();
+    for (hero_guid, _, stats) in rows {
+        ordered.insert(hero_guid, stats);
+    }
+    if let Some(all_stats) = all_heroes_row {
+        ordered.insert(ALL_HEROES, all_stats);
+    }
+    ordered
 }
 
 fn stat(guid: u64, value: f64) -> Value {
@@ -523,5 +612,55 @@ mod tests {
         assert_eq!(owl_msg.0, OWL_LIVE);
         assert_eq!(owl_msg.1, OWL_LIVE_RES);
         schemas.encode(owl_msg.0, owl_msg.1, &owl_msg.2).unwrap();
+    }
+
+    #[test]
+    fn career_stats_serves_real_saved_per_hero_and_all_heroes_stats_ordered_by_time() {
+        use crate::game_stats::career as c;
+        let items = roster();
+        let heroes = [1, 2, 3, 4, 5, 6, 7];
+        let mut profile = Profile::default();
+        profile.career.insert(
+            format!("0x{:016X}", 2u64),
+            serde_json::json!({
+                format!("0x{:016X}", c::TIME_PLAYED_HERO): 120.0,
+                format!("0x{:016X}", c::ELIMINATIONS_HERO): 9.0
+            }),
+        );
+        profile.career.insert(
+            format!("0x{:016X}", 6u64),
+            serde_json::json!({
+                format!("0x{:016X}", c::TIME_PLAYED_HERO): 480.0,
+                format!("0x{:016X}", c::ELIMINATIONS_HERO): 22.0,
+                format!("0x{:016X}", c::ELIMINATIONS_BEST_HERO): 14.0
+            }),
+        );
+        profile.career.insert(
+            format!("0x{:016X}", c::ALL_HEROES),
+            serde_json::json!({
+                format!("0x{:016X}", c::TIME_PLAYED_ALL): 600.0,
+                format!("0x{:016X}", c::ELIMINATIONS_ALL): 31.0
+            }),
+        );
+        let cats = career_stats(&profile, &heroes, &items, SEASON).unwrap();
+        let Struct(all_cat) = &cats[0] else {
+            panic!("expected category struct");
+        };
+        assert_eq!(all_cat[&0x18], Unsigned(0));
+        let Array(records) = &all_cat[&0] else {
+            panic!("expected hero records array");
+        };
+        let hero_order: Vec<u64> = records
+            .iter()
+            .map(|r| match r {
+                Struct(f) => match f[&0x18] {
+                    Unsigned(h) => h,
+                    _ => panic!("expected hero guid"),
+                },
+                _ => panic!("expected hero struct"),
+            })
+            .collect();
+        // Most-played hero (6: 480s) first, then (2: 120s), then ALL_HEROES last (no fake 500h).
+        assert_eq!(hero_order, vec![6, 2, c::ALL_HEROES]);
     }
 }

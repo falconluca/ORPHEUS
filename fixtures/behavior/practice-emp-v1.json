@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "case_id": "practice-emp-v1",
+  "build": 104319,
+  "target_distance_metres": 4,
+  "cast_frame": 85,
+  "sprint_attempt_while_hacked": 155,
+  "sprint_attempt_after_recovery": 485,
+  "recipient_graph": 2847,
+  "ability_lock_state": 58,
+  "source": "Synthetic Practice Range case with Sombra, an enemy Soldier trying Sprint, an enemy Zenyatta with shields, and one nearby bot from each team."
+}

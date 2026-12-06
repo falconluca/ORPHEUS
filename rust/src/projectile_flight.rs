@@ -12,10 +12,12 @@ pub use crate::script_init::Knockback;
 #[path = "projectile_flight/knockback.rs"]
 mod knockback_tests;
 
+mod deflection;
+
 use crate::{
     collision_index::IndexError,
     game_clock::TICK_PERIOD,
-    game_hitscan::{HitDefinition, HurtPose, Impact, TargetPose},
+    game_hitscan::{HitDefinition, HitTargetPolicy, HurtPose, Impact, ImpactGeometry, RayAmplification, SurfaceCrossing, TargetPose},
     game_projectiles::authored_number,
     script_expr::EvalError,
     script_graph::Node,
@@ -63,11 +65,27 @@ impl ProjectileBallistics {
         node: &Node,
         evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
     ) -> Result<Option<Self>, EvalError> {
-        Self::from_fields(&node.fields, evaluate)
+        Self::from_fields_with_critical(&node.fields, 1.0, evaluate)
+    }
+
+    pub(crate) fn from_authored_with_critical(
+        node: &Node,
+        default_critical: f64,
+        evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
+    ) -> Result<Option<Self>, EvalError> {
+        Self::from_fields_with_critical(&node.fields, default_critical, evaluate)
     }
 
     pub(crate) fn from_fields(
         fields: &Json,
+        evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
+    ) -> Result<Option<Self>, EvalError> {
+        Self::from_fields_with_critical(fields, 1.0, evaluate)
+    }
+
+    pub(crate) fn from_fields_with_critical(
+        fields: &Json,
+        default_critical: f64,
         mut evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
     ) -> Result<Option<Self>, EvalError> {
         let field = |path| crate::script_graph::field_at(fields, path);
@@ -89,14 +107,31 @@ impl ProjectileBallistics {
         }
         let definition = match field("m_projectileEntity.m_entityDef") {
             Some(config) => match evaluate(config)? {
+                Value::Asset(0)
+                    if config["$"] == "STU_8556841E"
+                        && config.get("m_entityDef") == Some(&Json::Null)
+                        && config.get("m_resourceKey") == Some(&Json::Null)
+                        && crate::script_expr::native_fields(
+                            config,
+                            &["m_entityDef", "m_resourceKey"],
+                        ) =>
+                {
+                    None
+                }
+                Value::Asset(0) => {
+                    return Err(EvalError::MalformedConfig("projectile entity definition"));
+                }
                 Value::Asset(definition) => Some(definition),
                 _ => None,
             },
             None => None,
         };
         let radius = authored_number(field("m_6396149F.m_57DAE1B5"), 0.0, &mut evaluate)?;
+        let ally_radius = authored_number(field("m_6396149F.m_71A4B759"), 0.0, &mut evaluate)?;
         let radius = if radius.is_finite() && radius > 0.0 {
             radius
+        } else if ally_radius.is_finite() && ally_radius > 0.0 {
+            ally_radius
         } else {
             0.0
         };
@@ -107,8 +142,9 @@ impl ProjectileBallistics {
         if !terrain_radius.is_finite() || terrain_radius < 0.0 {
             return Err(EvalError::MalformedConfig("projectile terrain radius"));
         }
-        let direct = HitDefinition::from_authored(
+        let direct = HitDefinition::from_authored_with_critical(
             field("m_6396149F").unwrap_or(&Json::Null),
+            default_critical,
             &mut evaluate,
         )?;
         let config = field("m_D2D11CE9").unwrap_or(&Json::Null);
@@ -126,10 +162,15 @@ impl ProjectileBallistics {
             rings.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
             let scale = authored_number(config.get("m_8A3E3883"), 0.0, &mut evaluate)?;
             let self_knockback = &config["m_49F60FB8"];
-            let self_knockback_scale = if self_knockback.as_bool() == Some(true)
+            let self_knockback_enabled = self_knockback.as_bool() == Some(true)
                 || self_knockback.as_u64() == Some(1)
-            {
-                authored_number(config.get("m_2FE97560"), 0.0, &mut evaluate).unwrap_or(0.0) as f32
+                || (!self_knockback.is_null()
+                    && self_knockback.is_object()
+                    && evaluate(self_knockback)
+                        .ok()
+                        .is_some_and(|v| crate::script_expr::truthy(&v)));
+            let self_knockback_scale = if self_knockback_enabled {
+                authored_number(config.get("m_2FE97560"), 1.0, &mut evaluate).unwrap_or(1.0) as f32
             } else {
                 0.0
             };
@@ -176,7 +217,12 @@ pub(crate) struct TerrainRebound {
     limit: u32,
     normal_retention: f64,
     tangent_retention: f64,
+    sideways_retention: f64,
+    uphill_retention: f64,
     tangent_loss: f64,
+    sideways_loss: f64,
+    uphill_loss: f64,
+    downhill_loss: f64,
 }
 
 impl TerrainRebound {
@@ -193,11 +239,7 @@ impl TerrainRebound {
         if !crate::script_expr::truthy(&evaluate(enabled)?) {
             return Ok(None);
         }
-        let (Some(limit), Some(normal)) = (
-            config.get("m_360294F0").filter(|config| !config.is_null()),
-            config.get("m_0D20DAFD").filter(|config| !config.is_null()),
-        ) else {
-            // The native defaults for these operands are not established.
+        let Some(limit) = config.get("m_360294F0").filter(|value| !value.is_null()) else {
             return Ok(None);
         };
         let Value::Integer(limit) = evaluate(limit)? else {
@@ -205,13 +247,24 @@ impl TerrainRebound {
         };
         let limit = u32::try_from(limit)
             .map_err(|_| EvalError::MalformedConfig("projectile rebound count"))?;
-        let normal_retention = authored_number(Some(normal), -1.0, evaluate)?;
+        // Both retail Biotic Orb volleys enable rebound and set its count without
+        // supplying attenuation. The 104319 reference reflects their unit heading
+        // and keeps their flight speed. Explicit coefficients still take precedence.
+        let normal_retention = authored_number(config.get("m_0D20DAFD"), 1.0, evaluate)?;
         let tangent_retention = authored_number(config.get("m_C29D35E8"), 1.0, evaluate)?;
+        let sideways_retention = authored_number(config.get("m_2F054D7D"), 1.0, evaluate)?;
+        let uphill_retention = authored_number(config.get("m_A28234C2"), 1.0, evaluate)?;
+        // 104319's response builder (D8A383..D8AE69) separates these
+        // directional losses and retentions. The response (D77B80) applies
+        // loss over its fixed 16000us collision step, before the retentions.
         let tangent_loss = authored_number(config.get("m_CE33458D"), 0.0, evaluate)? * 0.016;
-        if !(0.0..=1.0).contains(&normal_retention)
-            || !(0.0..=1.0).contains(&tangent_retention)
-            || !tangent_loss.is_finite()
-            || tangent_loss < 0.0
+        let sideways_loss = authored_number(config.get("m_F28BB504"), 0.0, evaluate)? * 0.016;
+        let uphill_loss = authored_number(config.get("m_7D58A06F"), 0.0, evaluate)? * 0.016;
+        let downhill_loss = authored_number(config.get("m_446C07E6"), 0.0, evaluate)? * 0.016;
+        if [normal_retention,tangent_retention,sideways_retention,uphill_retention]
+            .into_iter().any(|retention| !(0.0..=1.0).contains(&retention))
+            || [tangent_loss,sideways_loss,uphill_loss,downhill_loss]
+                .into_iter().any(|loss| !loss.is_finite() || loss < 0.0)
         {
             return Err(EvalError::MalformedConfig(
                 "projectile rebound coefficients",
@@ -221,7 +274,12 @@ impl TerrainRebound {
             limit,
             normal_retention,
             tangent_retention,
+            sideways_retention,
+            uphill_retention,
             tangent_loss,
+            sideways_loss,
+            uphill_loss,
+            downhill_loss,
         }))
     }
 
@@ -230,18 +288,45 @@ impl TerrainRebound {
         if approach >= 0.0 {
             return incident;
         }
-        let tangent = along(incident, normal, -approach);
-        let speed = norm(tangent);
-        let retained = if speed > 0.0 {
-            self.tangent_retention * (1.0 - self.tangent_loss / speed).max(0.0)
-        } else {
-            0.0
+        let mut tangent = along(incident, normal, -approach);
+        let original_upward = tangent[1];
+        // Uphill is world up projected onto the contact plane. A horizontal
+        // plane has no uphill axis, so the native fallback is world up.
+        let projected_up = along([0.0,1.0,0.0],normal,-normal[1]);
+        let up_length = norm(projected_up);
+        let up = if up_length > EPSILON {
+            projected_up.map(|axis|axis/up_length)
+        } else {[0.0,1.0,0.0]};
+        let shrink = |vector:Vec3,loss:f64| {
+            let speed=norm(vector);
+            let scale=if speed>0.0 {(1.0-loss/speed).max(0.0)} else {0.0};
+            vector.map(|axis|axis*scale)
         };
-        along(
-            tangent.map(|axis| axis * retained),
-            normal,
-            -approach * self.normal_retention,
-        )
+        let dot = |left:Vec3,right:Vec3| left.into_iter().zip(right)
+            .map(|(a,b)|a*b).sum::<f64>();
+        let has_sideways = |vector:Vec3| norm(vector)-vector[1].abs()>0.004;
+        tangent=shrink(tangent,self.tangent_loss);
+        if self.sideways_loss>0.0 && has_sideways(tangent) {
+            let vertical=dot(tangent,up);
+            let sideways=shrink(along(tangent,up,-vertical),self.sideways_loss);
+            tangent=along(sideways,up,vertical);
+        }
+        let vertical=dot(tangent,up);
+        let loss=if original_upward>0.0 {self.uphill_loss}
+            else if original_upward<0.0 {self.downhill_loss} else {0.0};
+        let after_loss=vertical.signum()*(vertical.abs()-loss).max(0.0);
+        tangent=along(tangent,up,after_loss-vertical);
+        tangent=tangent.map(|axis|axis*self.tangent_retention);
+        if has_sideways(tangent) {
+            let vertical=dot(tangent,up);
+            tangent=along(along(tangent,up,-vertical).map(|axis|axis*self.sideways_retention),
+                up,vertical);
+        }
+        if original_upward>0.0 {
+            let vertical=dot(tangent,up);
+            tangent=along(tangent,up,vertical*(self.uphill_retention-1.0));
+        }
+        along(tangent,normal,-approach*self.normal_retention)
     }
 }
 
@@ -270,7 +355,16 @@ impl Blast {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct StuckState {
+    anchor: Option<(u32, Vec3)>,
+    splash_origin: Vec3,
+    remaining: f64,
+}
+
 pub struct ProjectileFlight {
+    pub(crate) source_volley: Option<crate::script_init::ShotEvent>,
+    pub(crate) script_entity: Option<u32>,
     ballistics: ProjectileBallistics,
     position: Vec3,
     direction: Vec3,
@@ -283,6 +377,18 @@ pub struct ProjectileFlight {
     gravity: f32,
     velocity: Vec3,
     terrain_rebounds: u32,
+    post_bounce_fuse: Option<f64>,
+    sticky_delay: Option<f64>,
+    stuck: Option<StuckState>,
+    direct_effect: Option<u64>,
+    blast_effect: Option<u64>,
+    piercing: bool,
+    hit_actors: Vec<u32>,
+    piercing_impacts: Vec<Impact>,
+    target_policy: HitTargetPolicy,
+    amplification: RayAmplification,
+    deflected_owner: Option<(u32, u8)>,
+    contact_interceptors: Vec<u32>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -303,11 +409,123 @@ enum Segment {
 }
 
 impl ProjectileFlight {
+    pub(crate) fn inherit_continuation(&mut self, parent: &Self) {
+        self.source_volley = parent.source_volley;
+        self.target_policy = parent.target_policy;
+        self.amplification = parent.amplification.clone();
+        self.deflected_owner = parent.deflected_owner;
+    }
+
+    /// Outgoing modifiers already crossed by this physical flight also belong
+    /// to authored continuation effects emitted by its scripted actor.
+    pub(crate) fn amplification(&self)->&RayAmplification {&self.amplification}
+
+    pub(crate) fn definition(&self) -> Option<u64> {
+        self.ballistics.definition
+    }
+
     pub(crate) fn affects_shooter(&self) -> bool {
         self.ballistics
             .blast
             .as_ref()
             .is_some_and(Blast::affects_shooter)
+    }
+
+    pub(crate) fn target_policy(&self) -> HitTargetPolicy {
+        self.target_policy
+    }
+
+    pub(crate) fn with_target_policy(mut self, policy: HitTargetPolicy) -> Self {
+        self.target_policy = policy;
+        self
+    }
+
+    pub(crate) fn with_piercing(mut self, piercing: bool) -> Self {
+        self.piercing = piercing;
+        self
+    }
+
+    pub(crate) fn with_post_bounce_fuse(mut self, fuse: Option<f64>) -> Self {
+        self.post_bounce_fuse = fuse.filter(|f| f.is_finite() && *f > 0.0);
+        if self.post_bounce_fuse.is_some() && self.ballistics.blast.is_some() {
+            self.expiry_blast = true;
+        }
+        self
+    }
+
+    pub(crate) fn with_sticky_delay(mut self, delay: Option<f64>) -> Self {
+        self.sticky_delay = delay.filter(|d| d.is_finite() && *d > 0.0);
+        self
+    }
+
+    pub(crate) fn with_effects(
+        mut self,
+        direct_effect: Option<u64>,
+        blast_effect: Option<u64>,
+    ) -> Self {
+        self.direct_effect = direct_effect;
+        self.blast_effect = blast_effect;
+        self
+    }
+
+    pub(crate) fn position(&self) -> Vec3 {
+        self.position
+    }
+
+    pub(crate) fn travelled_seconds(&self) -> f64 {
+        self.travelled
+    }
+
+    pub(crate) fn velocity(&self) -> Vec3 {
+        self.velocity
+    }
+
+    pub(crate) fn has_rebounded(&self) -> bool {
+        self.terrain_rebounds > 0
+    }
+
+    pub(crate) fn is_piercing(&self) -> bool {
+        self.piercing
+    }
+
+    pub(crate) fn barrier_impact_damage(&self) -> f64 {
+        let amplified = |hit: HitDefinition, distance| {
+            let mut impact = Impact { boost_sources: Default::default(), tags: hit.tags,
+                entity: 0, distance, damage: hit.damage_at(distance, false), critical: false,
+                loadout: hit.loadout, impulse: None, geometry: None };
+            self.amplification.apply(&mut impact, false);
+            impact.damage
+        };
+        let direct = self.ballistics.direct.map_or(0.0, |hit| amplified(hit, self.distance_travelled));
+        let blast = self.ballistics.blast.as_ref().map_or(0.0, |blast| amplified(blast.hit, 0.0));
+        direct.max(blast)
+    }
+
+    pub(crate) fn terrain_radius(&self) -> f32 { self.ballistics.terrain_radius }
+
+    pub(crate) fn direct_profile_amount(&self) -> Option<f64> {
+        self.ballistics.direct.map(|hit| hit.amount)
+    }
+
+    pub(crate) fn direct_effect(&self) -> Option<u64> {
+        self.direct_effect
+    }
+
+    pub(crate) fn blast_effect(&self) -> Option<u64> {
+        self.blast_effect
+    }
+
+    pub(crate) fn drain_piercing_impacts(&mut self) -> Vec<Impact> {
+        std::mem::take(&mut self.piercing_impacts)
+    }
+
+    pub(crate) fn blast_radius(&self) -> f64 {
+        self.ballistics
+            .blast
+            .as_ref()
+            .and_then(|blast| blast.rings.last().map(|&(radius, _)| radius))
+            .filter(|radius| radius.is_finite() && *radius > 0.0)
+            .unwrap_or(0.0)
     }
 
     pub fn new(
@@ -335,6 +553,8 @@ impl ProjectileFlight {
             .is_some_and(|blast| blast.detonate_on_expiry);
         Some(Self {
             remaining: ballistics.lifetime,
+            source_volley: None,
+            script_entity: None,
             velocity: direction.map(|axis| axis * ballistics.speed),
             ballistics,
             position,
@@ -346,6 +566,18 @@ impl ProjectileFlight {
             expiry_blast,
             gravity: 0.0,
             terrain_rebounds: 0,
+            post_bounce_fuse: None,
+            sticky_delay: None,
+            stuck: None,
+            direct_effect: None,
+            blast_effect: None,
+            piercing: false,
+            hit_actors: Vec::new(),
+            piercing_impacts: Vec::new(),
+            target_policy: HitTargetPolicy::default(),
+            amplification: RayAmplification::default(),
+            deflected_owner: None,
+            contact_interceptors: Vec::new(),
         })
     }
 
@@ -363,22 +595,34 @@ impl ProjectileFlight {
         targets: &[(u32, TargetPose)],
         mut wall: impl FnMut(Vec3, Vec3, f64) -> Result<Option<f64>, IndexError>,
     ) -> Result<Option<FlightEnd>, IndexError> {
-        self.advance_with_wall(tick, targets, None, |origin, direction, reach, _| {
+        self.advance_with_wall_amplified(tick, targets, None, |origin, direction, reach, _| {
             Ok(wall(origin, direction, reach)?.map(|distance| WallContact {
                 distance,
                 normal: None,
             }))
-        })
+        }, |_, _, _| Vec::new(), &|_| false)
     }
 
-    pub(crate) fn advance_combat<T: Copy + Into<HurtPose>>(
+    pub(crate) fn advance_combat<T: Clone + Into<HurtPose>>(
+        &mut self,
+        tick: u32,
+        targets: &[(u32, T)],
+        shooter: Option<(u32, HurtPose)>,
+        wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<SurfaceHit>, IndexError>,
+    ) -> Result<Option<FlightEnd>, IndexError> {
+        self.advance_combat_amplified(tick, targets, shooter, wall, |_, _, _| Vec::new(), |_| false)
+    }
+
+    pub(crate) fn advance_combat_amplified<T: Clone + Into<HurtPose>>(
         &mut self,
         tick: u32,
         targets: &[(u32, T)],
         shooter: Option<(u32, HurtPose)>,
         mut wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<SurfaceHit>, IndexError>,
+        crossings: impl FnMut(Vec3, Vec3, f64) -> Vec<SurfaceCrossing>,
+        healing: impl Fn(u32) -> bool,
     ) -> Result<Option<FlightEnd>, IndexError> {
-        self.advance_with_wall(
+        self.advance_with_wall_amplified(
             tick,
             targets,
             shooter,
@@ -390,15 +634,30 @@ impl ProjectileFlight {
                     }),
                 )
             },
+            crossings,
+            &healing,
         )
     }
 
-    fn advance_with_wall<T: Copy + Into<HurtPose>>(
+    #[cfg(test)]
+    fn advance_with_wall<T: Clone + Into<HurtPose>>(
+        &mut self,
+        tick: u32,
+        targets: &[(u32, T)],
+        shooter: Option<(u32, HurtPose)>,
+        wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<WallContact>, IndexError>,
+    ) -> Result<Option<FlightEnd>, IndexError> {
+        self.advance_with_wall_amplified(tick, targets, shooter, wall, |_, _, _| Vec::new(), &|_| false)
+    }
+
+    fn advance_with_wall_amplified<T: Clone + Into<HurtPose>>(
         &mut self,
         tick: u32,
         targets: &[(u32, T)],
         shooter: Option<(u32, HurtPose)>,
         mut wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<WallContact>, IndexError>,
+        mut crossings: impl FnMut(Vec3, Vec3, f64) -> Vec<SurfaceCrossing>,
+        healing: &impl Fn(u32) -> bool,
     ) -> Result<Option<FlightEnd>, IndexError> {
         if self.ended {
             return Ok(None);
@@ -409,6 +668,40 @@ impl ProjectileFlight {
         }
         let seconds = TICK_PERIOD.as_secs_f64();
         self.last_tick = Some(tick);
+        if let Some(mut stuck) = self.stuck {
+            let dt = f64::from(elapsed) * seconds;
+            if let Some((anchor_entity, offset)) = stuck.anchor {
+                if let Some((_, pose)) = targets.iter().find(|(e, _)| *e == anchor_entity) {
+                    let feet = pose.clone().into().feet();
+                    self.position = [
+                        feet[0] + offset[0],
+                        feet[1] + offset[1],
+                        feet[2] + offset[2],
+                    ];
+                    stuck.splash_origin = self.position;
+                }
+            }
+            self.travelled += dt;
+            stuck.remaining -= dt;
+            if stuck.remaining <= 0.0 {
+                self.stuck = None;
+                let impacts = self.splash(
+                    stuck.splash_origin,
+                    self.position,
+                    targets,
+                    shooter,
+                    &mut wall,
+                    healing,
+                )?;
+                return Ok(Some(self.finish(
+                    impacts,
+                    false,
+                    stuck.anchor.map(|(entity, _)| entity),
+                )));
+            }
+            self.stuck = Some(stuck);
+            return Ok(None);
+        }
         let kinetic = self.gravity != 0.0 || self.ballistics.terrain_rebound.is_some();
         let steps = if kinetic { elapsed } else { 1 };
         let step_time = if kinetic {
@@ -431,8 +724,11 @@ impl ProjectileFlight {
                 if kinetic && speed > EPSILON {
                     self.direction = velocity.map(|axis| axis / speed);
                 }
-                match self.advance_segment(duration, speed, targets, shooter, &mut wall)? {
+                match self.advance_segment(duration, speed, targets, shooter.clone(), &mut wall, &mut crossings, healing)? {
                     Segment::Complete => {
+                        if self.stuck.is_some() {
+                            return Ok(None);
+                        }
                         self.velocity = velocity;
                         break;
                     }
@@ -444,13 +740,15 @@ impl ProjectileFlight {
         Ok(None)
     }
 
-    fn advance_segment<T: Copy + Into<HurtPose>>(
+    fn advance_segment<T: Clone + Into<HurtPose>>(
         &mut self,
         duration: f64,
         speed: f64,
         targets: &[(u32, T)],
         shooter: Option<(u32, HurtPose)>,
         mut wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<WallContact>, IndexError>,
+        mut crossings: impl FnMut(Vec3, Vec3, f64) -> Vec<SurfaceCrossing>,
+        healing: &impl Fn(u32) -> bool,
     ) -> Result<Segment, IndexError> {
         let step = speed * duration;
         let range_left = self
@@ -459,14 +757,19 @@ impl ProjectileFlight {
             .map(|range| (range - self.distance_travelled).max(0.0));
         let reach = range_left.map_or(step, |range| step.min(range));
         let mut closest = None;
-        for &(entity, target) in targets {
-            if let Some((distance, head)) =
-                target
-                    .into()
-                    .contact(self.position, self.direction, reach, self.ballistics.radius)
-            {
-                if closest.is_none_or(|(best, _)| distance < best) {
-                    closest = Some((distance, Some((entity, head))));
+        if !self.piercing || !self.contact_interceptors.is_empty() {
+            for (entity, target) in targets {
+                if self.piercing && !self.contact_interceptors.contains(entity) { continue; }
+                if let Some(contact) = target.clone().into().contact(
+                    self.position,
+                    self.direction,
+                    reach,
+                    self.ballistics.radius,
+                ) {
+                    let distance = contact.hit.distance;
+                    if closest.as_ref().is_none_or(|(best, _)| distance < *best) {
+                        closest = Some((distance, Some((*entity, contact))));
+                    }
                 }
             }
         }
@@ -478,8 +781,67 @@ impl ProjectileFlight {
         )?
         .filter(|hit| {
             (0.0..=reach).contains(&hit.distance)
-                && closest.is_none_or(|(best, _)| hit.distance < best)
+                && closest
+                    .as_ref()
+                    .is_none_or(|(best, _)| hit.distance < *best)
         });
+        let segment_limit = wall_hit.map_or_else(
+            || closest.as_ref().map_or(reach, |(distance, _)| *distance),
+            |hit| hit.distance,
+        );
+        let mut crossed = crossings(self.position, self.direction, segment_limit);
+        crossed.retain(|hit| hit.distance.is_finite() && (0.0..=segment_limit).contains(&hit.distance));
+        crossed.sort_by(|a, b| a.distance.total_cmp(&b.distance).then_with(|| a.receiver.cmp(&b.receiver)));
+        let mut crossed = crossed.into_iter().peekable();
+        if self.piercing {
+            let actor_limit = wall_hit.map_or(reach, |hit| hit.distance)
+                .min(closest.as_ref().map_or(reach, |(distance, _)| *distance));
+            let mut contacts = Vec::new();
+            if let Some(direct) = self.ballistics.direct.filter(|hit| hit.amount > 0.0) {
+                for &(entity, ref target) in targets {
+                    if self.hit_actors.contains(&entity) || self.contact_interceptors.contains(&entity) {
+                        continue;
+                    }
+                    if let Some(contact) = target.clone().into().contact(
+                        self.position,
+                        self.direction,
+                        actor_limit,
+                        self.ballistics.radius,
+                    ) {
+                        let distance = contact.hit.distance;
+                        let point = along(self.position, self.direction, distance);
+                        let critical = contact.head && direct.critical > 1.0;
+                        self.hit_actors.push(entity);
+                        contacts.push(Impact {
+                        boost_sources: Default::default(),
+                            tags: direct.tags,
+                            entity,
+                            distance,
+                            damage: direct.damage_at(self.distance_travelled + distance, critical),
+                            critical,
+                            loadout: direct.loadout,
+                            impulse: None,
+                            geometry: Some(ImpactGeometry::Direct {
+                                origin: self.position,
+                                point: contact.point_on_body(point),
+                                direction: self.direction,
+                                normal: contact.hit.normal,
+                            }),
+                        });
+                    }
+                }
+            }
+            contacts.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+            for mut impact in contacts {
+                while crossed.peek().is_some_and(|hit| hit.distance <= impact.distance) {
+                    self.amplification.cross(crossed.next().expect("peeked receiver"));
+                }
+                let is_healing = healing(impact.entity);
+                self.amplification.apply(&mut impact, is_healing);
+                self.piercing_impacts.push(impact);
+            }
+        }
+        for crossing in crossed { self.amplification.cross(crossing); }
         if let Some(hit) = wall_hit {
             closest = Some((hit.distance, None));
         }
@@ -495,7 +857,7 @@ impl ProjectileFlight {
             self.remaining -= spent;
             if self.remaining <= 0.0 || range_left == Some(reach) {
                 let impacts = if self.expiry_blast {
-                    self.splash(self.position, self.position, targets, shooter, &mut wall)?
+                    self.splash(self.position, self.position, targets, shooter, &mut wall, healing)?
                 } else {
                     Vec::new()
                 };
@@ -509,6 +871,14 @@ impl ProjectileFlight {
         } else {
             0.0
         };
+        if target.as_ref().is_some_and(|(entity, _)| self.contact_interceptors.contains(entity)) {
+            self.position = point;
+            self.distance_travelled += distance;
+            self.travelled += spent;
+            self.remaining = (self.remaining - spent).max(0.0);
+            if self.gravity != 0.0 { self.velocity = gravity_step(self.velocity, self.gravity, spent); }
+            return Ok(Segment::Ended(self.finish(Vec::new(), false, target.map(|(entity, _)| entity))));
+        }
         let rebound = self.ballistics.terrain_rebound.filter(|response| {
             spent > 0.0
                 && spent < self.remaining
@@ -522,28 +892,92 @@ impl ProjectileFlight {
                 gravity_step(self.velocity, self.gravity, spent)
             };
             self.velocity = rebound.reflect(incident, normal);
-            self.position = along(point, normal, REBOUND_SEPARATION);
+            let separation = if self.ballistics.terrain_radius > 0.0 {
+                f64::from(self.ballistics.terrain_radius) + REBOUND_SEPARATION
+            } else {
+                REBOUND_SEPARATION
+            };
+            self.position = along(point, normal, separation);
             self.terrain_rebounds += 1;
             self.distance_travelled += distance;
             self.travelled += spent;
             self.remaining -= spent;
+            if self.terrain_rebounds == 1 {
+                if let Some(fuse) = self.post_bounce_fuse {
+                    self.remaining = self.remaining.min(fuse);
+                    self.expiry_blast = true;
+                }
+            }
             return Ok(Segment::Rebounded(spent.min(duration)));
         }
         let mut impacts = Vec::new();
-        if let (Some((entity, head)), Some(direct)) = (
-            target,
+        if let (Some((entity, contact)), Some(direct)) = (
+            target.as_ref(),
             self.ballistics.direct.filter(|hit| hit.amount > 0.0),
         ) {
-            let critical = head && direct.critical > 1.0;
-            impacts.push(Impact {
+            let critical = contact.head && direct.critical > 1.0;
+            let mut impact = Impact {
+                boost_sources: Default::default(),
                 tags: direct.tags,
-                entity,
+                entity: *entity,
                 distance,
                 damage: direct.damage_at(self.distance_travelled + distance, critical),
                 critical,
                 loadout: direct.loadout,
                 impulse: None,
+                geometry: Some(ImpactGeometry::Direct {
+                    origin: self.position,
+                    point: contact.point_on_body(point),
+                    direction: self.direction,
+                    normal: contact.hit.normal,
+                }),
+            };
+            let is_healing = healing(impact.entity);
+                self.amplification.apply(&mut impact, is_healing);
+            impacts.push(impact);
+        }
+        if let Some(delay) = self
+            .sticky_delay
+            .filter(|_| self.ballistics.blast.is_some())
+        {
+            // Sticky projectile (e.g. Echo Sticky Bombs `m_12654E6E`): apply direct
+            // impact immediately, adhere to the contacted target or world surface,
+            // and detonate splash after the authored fuse delay.
+            self.piercing_impacts.extend(impacts);
+            let anchor = target.as_ref().and_then(|(entity, _)| {
+                targets
+                    .iter()
+                    .find(|(e, _)| *e == *entity)
+                    .map(|(_, pose)| {
+                        let feet = pose.clone().into().feet();
+                        (
+                            *entity,
+                            [point[0] - feet[0], point[1] - feet[1], point[2] - feet[2]],
+                        )
+                    })
             });
+            let splash_origin = match wall_hit {
+                Some(WallContact {
+                    normal: Some(normal),
+                    ..
+                }) => along(point, normal, SURFACE_RAY_OFFSET),
+                Some(_) => along(
+                    self.position,
+                    self.direction,
+                    (distance - DISTANCE_ONLY_RAY_OFFSET).max(0.0),
+                ),
+                None => point,
+            };
+            self.position = point;
+            self.velocity = [0.0; 3];
+            self.distance_travelled += distance;
+            self.travelled += spent;
+            self.stuck = Some(StuckState {
+                anchor,
+                splash_origin,
+                remaining: delay,
+            });
+            return Ok(Segment::Complete);
         }
         let origin = match wall_hit {
             // Offset perpendicular to the hit surface. At a glancing angle an
@@ -559,7 +993,7 @@ impl ProjectileFlight {
             ),
             None => point,
         };
-        impacts.extend(self.splash(point, origin, targets, shooter, &mut wall)?);
+        impacts.extend(self.splash(point, origin, targets, shooter, &mut wall, healing)?);
         self.position = point;
         self.distance_travelled += distance;
         self.travelled += spent;
@@ -570,13 +1004,14 @@ impl ProjectileFlight {
         )))
     }
 
-    fn splash<T: Copy + Into<HurtPose>>(
+    fn splash<T: Clone + Into<HurtPose>>(
         &self,
         point: Vec3,
         origin: Vec3,
         targets: &[(u32, T)],
         shooter: Option<(u32, HurtPose)>,
         mut wall: impl FnMut(Vec3, Vec3, f64, f32) -> Result<Option<WallContact>, IndexError>,
+        healing: &impl Fn(u32) -> bool,
     ) -> Result<Vec<Impact>, IndexError> {
         let mut impacts = Vec::new();
         if let Some(blast) = self
@@ -587,7 +1022,7 @@ impl ProjectileFlight {
         {
             let targets = targets
                 .iter()
-                .map(|&(entity, pose)| (entity, pose.into(), 1.0, 1.0));
+                .map(|(entity, pose)| (*entity, pose.clone().into(), 1.0, 1.0));
             let shooter = shooter
                 .filter(|_| blast.affects_shooter())
                 .map(|(entity, pose)| {
@@ -626,7 +1061,8 @@ impl ProjectileFlight {
                 })? {
                     continue;
                 }
-                impacts.push(Impact {
+                let mut impact = Impact {
+                    boost_sources: Default::default(),
                     tags: blast.hit.tags,
                     entity,
                     distance: surface.distance,
@@ -634,7 +1070,10 @@ impl ProjectileFlight {
                     critical: false,
                     loadout: blast.hit.loadout,
                     impulse,
-                });
+                    geometry: Some(ImpactGeometry::Blast { origin: point }),
+                };
+                self.amplification.apply(&mut impact, healing(entity));
+                impacts.push(impact);
             }
         }
         Ok(impacts)
@@ -653,36 +1092,71 @@ impl ProjectileFlight {
     }
 }
 
-/// A direct single shot uses the sampled command pose for the first two
-/// literal aim slots, as in the reference server's posed weapon path.
+/// An authored local launch point uses the body root, independently of aim pitch.
+/// 104319 D62020/AE709F select this operand before D81494..C0 apply the
+/// body's matrix and translation; an unavailable operand keeps the muzzle path.
+pub(crate) fn posed_projectile_origin(
+    node: &Node,
+    body_position: Vec3,
+    body_yaw: i32,
+    fallback: Vec3,
+    mut evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
+) -> Vec3 {
+    let offset = node
+        .field("m_5EC1EB38.m_1C78B91C")
+        .filter(|config| !config.is_null())
+        .and_then(|config| match evaluate(config).ok()? {
+            Value::Vector(offset) if offset.iter().all(|value| value.is_finite()) => Some(offset),
+            _ => None,
+        });
+    let angle = f64::from(body_yaw) * std::f64::consts::TAU / 65_536.0;
+    let forward = [angle.sin(), 0.0, angle.cos()];
+    offset
+        .and_then(|local| crate::script_expr::body_space_point(body_position, Some(forward), local))
+        .unwrap_or(fallback)
+}
+
+/// A direct single shot uses the sampled command pose with any authored lift bias.
 pub(crate) fn posed_projectile_direction(
     node: &Node,
     direction: Vec3,
     mut evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
 ) -> Option<Vec3> {
     let launch = node.field("m_5EC1EB38").filter(|config| !config.is_null());
-    let direct = launch.is_some_and(|config| config["$"] == "STU_239B571E");
-    if launch.is_some() && !direct {
+    let kind = launch.and_then(|config| config["$"].as_str());
+    if launch.is_some() && !matches!(kind, Some("STU_239B571E" | "STU_613BDDB0" | "STU_1145C42E")) {
         return None;
     }
     if let Some(aim) = node.field("m_aimID").filter(|config| !config.is_null()) {
-        if !direct
-            || aim["$"] != "STUConfigVarInt"
-            || !matches!(aim["m_value"].as_i64(), Some(0 | 1))
-        {
+        // Native104319 D87AF0 -> F65260 maps the Null variant (tagFF)
+        // to aim channel0. Keep this independent of the config's origin.
+        if !matches!(evaluate(aim).ok()?, Value::Null | Value::Integer(0..=3)) {
             return None;
         }
     }
-    match launch
-        .map(|config| &config["m_22CE7F30"])
-        .filter(|lift| !lift.is_null())
-    {
-        Some(lift) => lifted_direction(
-            direction,
-            crate::script_expr::to_float(&evaluate(lift).ok()?),
-        ),
-        None => Some(direction),
+    direct_projectile_direction(launch.unwrap_or(&Json::Null), direction, evaluate)
+}
+
+pub(crate) fn direct_projectile_direction(
+    launch: &Json,
+    direction: Vec3,
+    mut evaluate: impl FnMut(&Json) -> Result<Value, EvalError>,
+) -> Option<Vec3> {
+    let base = if let Some(axis_cfg) = launch.get("m_E2FD6F04").filter(|v| !v.is_null()) {
+        match evaluate(axis_cfg).ok()? {
+            Value::Vector(axis) if axis.iter().all(|c| c.is_finite()) => {
+                lifted_direction(axis, 0.0).unwrap_or(direction)
+            }
+            _ => direction,
+        }
+    } else {
+        direction
+    };
+    let lift = &launch["m_22CE7F30"];
+    if lift.is_null() {
+        return Some(base);
     }
+    lifted_direction(base, crate::script_expr::to_float(&evaluate(lift).ok()?))
 }
 
 /// Native launch bias: float32 add to Y followed by normalization.
@@ -725,6 +1199,10 @@ pub(crate) fn authored_gravity(
         .ok_or(EvalError::MalformedConfig("projectile motion list"))?;
     let mut gravity = 0.0f32;
     for motion in motions {
+        if motion["$"] == "STU_7A5DFFF8" {
+            // Non-gravity speed/acceleration curve; gravity remains unaffected.
+            continue;
+        }
         if motion["$"] != "STU_E1A5B579" {
             return Err(EvalError::UnsupportedConfig(
                 "projectile motion class".into(),
@@ -840,6 +1318,7 @@ mod tests {
                     .unwrap()
                     .is_none()
             );
+            let segment_origin = flight.position;
             let end = flight
                 .advance(20, &targets, |_, _, _| Ok(None))
                 .unwrap()
@@ -850,7 +1329,40 @@ mod tests {
                 panic!("expected one direct projectile impact");
             };
             assert!((impact.damage - case.damage).abs() < EPSILON);
+            assert_eq!(
+                impact.geometry,
+                Some(ImpactGeometry::Direct {
+                    origin: segment_origin,
+                    point: end.point,
+                    direction: [0.0, 0.0, 1.0],
+                    normal: [0.0, 0.0, -1.0],
+                })
+            );
         }
+    }
+
+    #[test]
+    fn expanded_projectile_records_the_target_surface_separately_from_the_sweep_centre() {
+        let profile = ProjectileBallistics {
+            radius: 0.25,
+            ..helix()
+        };
+        let mut flight =
+            ProjectileFlight::new(profile, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], Some(10)).unwrap();
+        let end = flight
+            .advance(15, &[(1, target(0.0, 3.0))], |_, _, _| Ok(None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(end.point, [0.0, 1.0, 2.25]);
+        assert_eq!(
+            end.impacts[0].geometry,
+            Some(ImpactGeometry::Direct {
+                origin: [0.0, 1.0, 0.0],
+                point: [0.0, 1.0, 2.5],
+                direction: [0.0, 0.0, 1.0],
+                normal: [0.0, 0.0, -1.0],
+            })
+        );
     }
 
     #[test]
@@ -1205,6 +1717,85 @@ mod tests {
     }
 
     #[test]
+    fn terrain_response_applies_authored_directional_loss_and_retention() {
+        let contract:Json=serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-directional-rebound-v1.json"
+        )).unwrap();
+        for case in contract["input"]["cases"].as_array().unwrap() {
+            let mut config=case["config"].clone();
+            config["$"]=Json::from("STU_3FE1A93B");
+            config["m_D9EFD182"]=serde_json::json!({"$":"STUConfigVarBool","m_value":true});
+            config["m_360294F0"]=serde_json::json!({"$":"STUConfigVarInt","m_value":50});
+            let response=TerrainRebound::from_authored(Some(&config),&mut |value| {
+                crate::script_expr::evaluate(value,&mut crate::script_expr::EmptyContext)
+            }).unwrap().unwrap();
+            let incident:Vec3=serde_json::from_value(case["incident"].clone()).unwrap();
+            let normal:Vec3=serde_json::from_value(case["normal"].clone()).unwrap();
+            let expected:Vec3=serde_json::from_value(case["expected"].clone()).unwrap();
+            let actual=response.reflect(incident,normal);
+            for axis in 0..3 {
+                assert!((actual[axis]-expected[axis]).abs()<1e-6,"{}: {actual:?} != {expected:?}",case["name"]);
+            }
+        }
+    }
+
+    #[test]
+    fn projectile_definition_does_not_override_its_authored_floor_response() {
+        let floor = TriangleIndex::new([SceneTriangle {
+            vertices: [[-3.0, 0.0, -3.0], [0.0, 0.0, 3.0], [3.0, 0.0, -3.0]],
+            mask: 0x18,
+            surface: 0,
+        }])
+        .unwrap();
+        let sweep = |origin, direction, reach, _| {
+            floor.cast_ray(origin, direction, reach, 0x18).map(|hit| {
+                hit.map(|hit| SurfaceHit {
+                    distance: hit.distance,
+                    normal: hit.normal,
+                })
+            })
+        };
+        let targets: &[(u32, TargetPose)] = &[];
+        let mut positions = Vec::new();
+        for definition in [0x0400_0000_0000_2578_u64, 0x0400_0000_0000_00a3] {
+            for enabled in [true, false] {
+                let fields = serde_json::json!({
+                    "m_projectileSpeed": 20.0,
+                    "m_projectileEntity": {
+                        "m_entityDef": {"$": "STU_8556841E", "m_entityDef": format!("0x{definition:016X}")}
+                    },
+                    "m_E365DB20": {
+                        "$": "STU_3FE1A93B",
+                        "m_D9EFD182": {"$":"STUConfigVarBool", "m_value": i32::from(enabled)},
+                        "m_360294F0": {"$":"STUConfigVarInt", "m_value": 2},
+                        "m_0D20DAFD": 0.5
+                    }
+                });
+                let profile = ProjectileBallistics::from_fields(&fields, |value| {
+                    crate::script_expr::evaluate(value, &mut crate::script_expr::EmptyContext)
+                })
+                .unwrap()
+                .unwrap();
+                assert_eq!(profile.definition, Some(definition));
+                let mut flight =
+                    ProjectileFlight::new(profile, [0.0, 0.1, 0.0], [0.0, -1.0, 0.0], Some(0))
+                        .unwrap();
+                let impact = flight.advance_combat(1, targets, None, sweep).unwrap();
+                if enabled {
+                    assert!(impact.is_none());
+                    assert_eq!(flight.terrain_rebounds, 1);
+                    assert!(flight.position[1] > 0.0 && flight.velocity[1] > 0.0);
+                    positions.push(flight.position);
+                } else {
+                    assert!(impact.unwrap().impact);
+                    assert_eq!(flight.terrain_rebounds, 0);
+                }
+            }
+        }
+        assert_eq!(positions[0], positions[1]);
+    }
+
+    #[test]
     fn authored_rebound_preserves_sweep_order_and_remaining_time_and_range() {
         let fixture: Json = serde_json::from_str(include_str!(
             "../../fixtures/behavior/projectile-terrain-rebound-v1.json"
@@ -1398,6 +1989,10 @@ mod tests {
             };
             assert_eq!(near.entity, 1);
             assert_eq!(near.damage, input["damage"].as_f64().unwrap());
+            assert_eq!(
+                near.geometry,
+                Some(ImpactGeometry::Blast { origin: end.point })
+            );
             let [x, y, z] = near.impulse.unwrap();
             assert_eq!(x, side * input["horizontal_impulse"].as_f64().unwrap());
             assert_eq!(y, input["upward_impulse"].as_f64().unwrap());
@@ -1432,21 +2027,26 @@ mod tests {
             let mut flight =
                 ProjectileFlight::new(profile, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], None).unwrap();
             flight
-                .advance_with_wall(1, &targets, Some(shooter), |_, direction, reach, _| {
-                    if direction == [0.0, 0.0, 1.0] && reach >= 0.75 {
-                        Ok(Some(WallContact {
-                            distance: 0.75,
-                            normal: None,
-                        }))
-                    } else if obstructed && direction[2] < -0.9 {
-                        Ok(Some(WallContact {
-                            distance: reach / 2.0,
-                            normal: None,
-                        }))
-                    } else {
-                        Ok(None)
-                    }
-                })
+                .advance_with_wall(
+                    1,
+                    &targets,
+                    Some(shooter.clone()),
+                    |_, direction, reach, _| {
+                        if direction == [0.0, 0.0, 1.0] && reach >= 0.75 {
+                            Ok(Some(WallContact {
+                                distance: 0.75,
+                                normal: None,
+                            }))
+                        } else if obstructed && direction[2] < -0.9 {
+                            Ok(Some(WallContact {
+                                distance: reach / 2.0,
+                                normal: None,
+                            }))
+                        } else {
+                            Ok(None)
+                        }
+                    },
+                )
                 .unwrap()
                 .unwrap()
         };
@@ -1523,5 +2123,115 @@ mod tests {
         assert!(!end.expired);
         assert_eq!(end.impacts.len(), 1);
         assert_eq!((end.impacts[0].entity, end.impacts[0].damage), (1, 40.0));
+    }
+
+    #[test]
+    fn piercing_projectile_hits_multiple_aligned_targets_until_wall() {
+        let fields = serde_json::json!({
+            "m_projectileSpeed": 25.0,
+            "m_projectileLifetime": 2.0,
+            "m_6396149F": {
+                "m_57DAE1B5": 0.4,
+                "m_0A5ED456": 1,
+                "m_modifyHealth": {
+                    "m_amount": 100.0
+                }
+            }
+        });
+        let authored = ProjectileBallistics::from_fields(&fields, |config| {
+            Ok(config.as_f64().map_or(Value::Null, Value::Float))
+        })
+        .unwrap()
+        .unwrap();
+        let targets = [(1, target(0.0, 2.0)), (2, target(0.0, 4.0))];
+        let mut flight =
+            ProjectileFlight::new(authored, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], Some(100))
+                .unwrap()
+                .with_piercing(true);
+        let mut hit_entities = Vec::new();
+        let mut wall_hit = None;
+        for tick in 101..=130 {
+            let end = flight
+                .advance(tick, &targets, |origin, dir, reach| {
+                    let wall_z = 6.0;
+                    if dir[2] > 0.0 && origin[2] <= wall_z && origin[2] + dir[2] * reach >= wall_z {
+                        Ok(Some((wall_z - origin[2]) / dir[2]))
+                    } else {
+                        Ok(None)
+                    }
+                })
+                .unwrap();
+            for impact in flight.drain_piercing_impacts() {
+                hit_entities.push((impact.entity, impact.damage));
+            }
+            if let Some(end) = end {
+                wall_hit = Some(end);
+                break;
+            }
+        }
+        assert_eq!(hit_entities, vec![(1, 100.0), (2, 100.0)]);
+        let end = wall_hit.expect("piercing projectile terminates at wall");
+        assert!(!end.expired);
+        assert!(end.impact);
+        assert_eq!(end.contact, None);
+    }
+
+    #[test]
+    fn hit_target_policy_distinguishes_enemy_pure_heal_and_dual_team_volleys() {
+        use crate::game_hitscan::HitTargetPolicy;
+        // Standard enemy-only volley (default)
+        let enemy = HitTargetPolicy::from_authored(&serde_json::json!({}));
+        assert!(!enemy.healing && !enemy.affects_allies && enemy.affects_enemies);
+        // Pure healing volley (e.g. Baptiste RMB / Moira spray): m_93CDFD2F = 0
+        let pure_heal = HitTargetPolicy::from_authored(&serde_json::json!({
+            "m_modifyHealth": { "m_93CDFD2F": 0 }
+        }));
+        assert!(pure_heal.healing && pure_heal.affects_allies && !pure_heal.affects_enemies);
+        // Dual ally-heal + enemy-damage volley (e.g. Ana Rifle / Biotic Grenade)
+        let dual = HitTargetPolicy::from_authored(&serde_json::json!({
+            "m_09528B11": 1,
+            "m_50C84E9E": 1,
+            "m_3E7A533D": 1
+        }));
+        assert!(!dual.healing && dual.affects_allies && dual.affects_enemies);
+        // Ashe / Wrecking Ball m_09528B11=1 with m_50C84E9E=0 is NOT healing
+        let non_heal = HitTargetPolicy::from_authored(&serde_json::json!({
+            "m_09528B11": 1,
+            "m_50C84E9E": 0,
+            "m_3E7A533D": 1
+        }));
+        assert!(!non_heal.healing && !non_heal.affects_allies && non_heal.affects_enemies);
+    }
+
+    #[test]
+    fn projectile_definition_maps_explicit_null_stu_to_none_and_rejects_malformed_zero() {
+        let fixture: Json = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-tokenless-v1.json"
+        ))
+        .unwrap();
+        let evaluate = |config: &Json| {
+            crate::script_expr::evaluate(config, &mut crate::script_expr::EmptyContext)
+        };
+        let ballistics = ProjectileBallistics::from_fields(&fixture["fields"], evaluate)
+            .unwrap()
+            .unwrap();
+        assert_eq!(ballistics.definition, None);
+        assert_eq!(
+            ballistics.direct.unwrap().amount,
+            fixture["expected_damage"].as_f64().unwrap()
+        );
+
+        let mut malformed = fixture["fields"].clone();
+        malformed["m_projectileEntity"]["m_entityDef"] = serde_json::json!({"$": "Other"});
+        assert!(matches!(
+            ProjectileBallistics::from_fields(&malformed, |config| {
+                if config.get("$").and_then(Json::as_str) == Some("Other") {
+                    Ok(Value::Asset(0))
+                } else {
+                    evaluate(config)
+                }
+            }),
+            Err(EvalError::MalformedConfig("projectile entity definition"))
+        ));
     }
 }

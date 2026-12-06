@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.authored-predicted-release.v1",
+  "target_build": 104319,
+  "evidence": "104319 native count-only release from original projectiles.py. Real input cases decode both owner leases and server-created copy namespaces; ordinary direct contacts must not add a forced world-space effect. Authored area-impact copies retain their contact point and delayed-impact counter.",
+  "cases": [
+    {
+      "hero": "Zenyatta",
+      "slot": "primary",
+      "button": 1,
+      "kind": "ordinary orb",
+      "area_impact": false,
+      "native_projectile_entity": true
+    },
+    {
+      "hero": "Zenyatta",
+      "slot": "secondary",
+      "button": 2,
+      "kind": "charged ordinary orbs",
+      "area_impact": false,
+      "native_projectile_entity": true
+    },
+    {
+      "hero": "Mei",
+      "slot": "primary",
+      "button": 1,
+      "kind": "ordinary freezing weapon",
+      "area_impact": false,
+      "native_projectile_entity": true
+    },
+    {
+      "hero": "Mei",
+      "slot": "secondary",
+      "button": 2,
+      "kind": "ordinary icicle",
+      "area_impact": false,
+      "native_projectile_entity": true
+    },
+    {
+      "hero": "Soldier: 76",
+      "slot": "secondary",
+      "button": 2,
+      "kind": "authored explosive helix",
+      "area_impact": true,
+      "native_projectile_entity": true
+    },
+    {
+      "hero": "Pharah",
+      "slot": "primary",
+      "button": 1,
+      "kind": "authored explosive rocket",
+      "area_impact": true,
+      "native_projectile_entity": false,
+      "authored_graph": 35,
+      "authored_node": 8,
+      "client_fx_acceptance": "unknown: no explicit entity definition; damage/ammo is not VFX acceptance"
+    },
+    {
+      "hero": "Junkrat",
+      "slot": "primary",
+      "button": 1,
+      "kind": "authored bouncing explosive grenade",
+      "area_impact": true,
+      "native_projectile_entity": true
+    }
+  ],
+  "expected": {
+    "predicted_release_position": [
+      0,
+      -1000,
+      0
+    ],
+    "destroy_operation": 3
+  },
+  "controls": [
+    "Require an actual received release for each case with a native projectile entity; classify owner leases separately from server copies.",
+    "Retain the native delayed-impact counter and reliable Destroy.",
+    "Physical contact/damage and client VFX acceptance remain separately measured."
+  ],
+  "original_client_acceptance": false
+}

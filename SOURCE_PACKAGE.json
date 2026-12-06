@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "target_build": "1.74.0.0.104319",
+  "kind": "source-only",
+  "runtime": "generated locally using scripts/runtime.py",
+  "portability_changes": [
+    "source-based launch entry points",
+    "fresh-checkout launcher defaults",
+    "installation documentation"
+  ],
+  "not_included": [
+    "game assets and map-script dumps",
+    "generated runtime and keys",
+    "account state",
+    "logs and raw captures",
+    "build outputs and local shortcuts"
+  ],
+  "validation": "SOURCE_VALIDATION.md",
+  "file_inventory": "SOURCE_MANIFEST.json"
+}

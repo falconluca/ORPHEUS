@@ -1,0 +1,18 @@
+{
+  "case_id": "predicted-projectile-observer-v1",
+  "schema_version": 1,
+  "skip_owner": true,
+  "scenario": "Fire one synthetic locally predicted projectile with an acknowledged owner lease. Keep that lease and freeze the same volley for remote launch delivery. The owner receives no duplicate observed projectile.",
+  "headless_checks": [
+    "The owner retains its predicted lease.",
+    "An observer launch retains the exact source, frame, activation, definition, origin and direction.",
+    "Remote launch retries retain the frozen volley while the owner is excluded."
+  ],
+  "original_client_acceptance": "Visible projectile rendering remains a separate manual check.",
+  "server_controlled_burst": {
+    "maximum_rounds": 5,
+    "rounds_per_second": 20,
+    "skip_owner": false,
+    "owner_has_lease": false
+  }
+}

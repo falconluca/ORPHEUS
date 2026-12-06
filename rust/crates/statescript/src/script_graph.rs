@@ -28,7 +28,10 @@ use crate::{
 };
 
 mod charge_compatibility;
+mod raycast_receiver;
 mod view_targets;
+
+pub use raycast_receiver::{RaycastReceiver, RaycastReceiverOverride};
 
 use charge_compatibility::validate_charge_compatibility;
 pub use charge_compatibility::{ChargeCompatibility, ChargeStateBinding};
@@ -156,6 +159,60 @@ impl Node {
                 Some(Variable { id, scope })
             })
             .collect()
+    }
+
+    pub(crate) fn contact_effect_resource(&self) -> Option<u64> {
+        let fields = &self.fields;
+        let resource = &fields["m_contactSet"];
+        if self.class != "STU_23A00A53"
+            || !self.is_networked()
+            || self.remote < 0
+            || !native_shape(&fields["m_63CB0D07"], "STU_B5A0CAF0", None)
+            || resource["$"] != "STUConfigVarContactSet"
+            || !native_fields(resource, &["m_contactSet", "m_resourceKey"])
+            || !resource["m_resourceKey"].is_null()
+            || !(fields["m_6A3C1510"].is_null() || fields["m_6A3C1510"].as_u64() == Some(0))
+            || !fields["m_ignoreEntities"].is_null()
+        {
+            return None;
+        }
+        let target = dynamic(&fields["m_53FCEDBF"]).ok()??;
+        if target.scope != Scope::Instance || !self.frame_action_variables()?.contains(&target) {
+            return None;
+        }
+        asset_guid(&resource["m_contactSet"])
+            .filter(|&guid| guid >> 48 == 0x0120 && guid & 0x0000_ffff_ffff_ffff != 0)
+    }
+
+    pub(crate) fn tracks_ground_contact(&self) -> bool {
+        let f = &self.fields;
+        let segment = &f["m_F5732403"];
+        let filter = &f["m_filter"];
+        let target = &f["m_target"];
+        let configured_fields = |config: &Value, supported: &[&str]| {
+            config.as_object().is_some_and(|fields| {
+                fields.iter().all(|(name, value)| {
+                    name == "$"
+                        || supported.contains(&name.as_str())
+                        || value.is_null()
+                        || value.as_u64() == Some(0)
+                })
+            })
+        };
+        self.class == "STUStatescriptStateTrackRay"
+            && segment["$"] == "STU_9E9028E6"
+            && native_shape(&f["m_3BC31C57"], "STU_8CBDD81C", Some("m_entity"))
+            && native_shape(&f["m_3BC31C57"]["m_entity"], "STU_B5A0CAF0", None)
+            && filter["$"] == "STUConfigVarFilter"
+            && configured_fields(filter, &["m_C1903771"])
+            && asset_guid(&filter["m_C1903771"]["m_C1903771"]) == Some(0x0690_0000_0000_002c)
+            && f["m_57DAE1B5"].is_null()
+            && f["m_ignoreEntities"].is_null()
+            && target["$"] == "STU_404DE6D3"
+            && configured_fields(target, &["m_5ED803CF", "m_7BA44A69"])
+            && ["m_5ED803CF", "m_7BA44A69"]
+                .into_iter()
+                .all(|name| crate::script_expr::lvalue(&target[name]).is_ok_and(|v| v.is_some()))
     }
 
     pub fn is_state(&self) -> bool {
@@ -530,7 +587,7 @@ fn valid_output_plug(plug: &Value) -> bool {
             .is_some_and(|links| links.iter().all(|link| decode_link(link).is_some()))
 }
 
-fn decode_link(link: &Value) -> Option<(Option<u16>, &str)> {
+pub(crate) fn decode_link(link: &Value) -> Option<(Option<u16>, &str)> {
     let pair = link.as_array()?;
     let position = match pair.first()? {
         Value::Null => None,
@@ -588,13 +645,67 @@ impl WireSlots {
     }
 }
 
+/// A subgraph box item (STUStatescriptSubGraph / STUGraphContainer)
+/// extracted from `m_items`. States point at their box through the
+/// `m_0B1AA8CA: {"item": position}` field, so an item reference with no
+/// entry here is a broken bundle. The reference extractor records the
+/// class tag only; the optional `links` carry the box's begin edges and
+/// make a taken edge into the box route through it (a tag-only box keeps
+/// the missing-node report, because the launch semantics were dropped at
+/// extraction).
+#[derive(Debug, Clone)]
+pub struct Container {
+    pub class: String,
+    /// Raw plug links (same encoding as any plug's `links` array), or empty.
+    pub links: Vec<Value>,
+}
+
+struct ContainerVisitor;
+
+impl<'de> serde::de::Visitor<'de> for ContainerVisitor {
+    type Value = Container;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a container class tag or a container with begin links")
+    }
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Container, E> {
+        Ok(Container {
+            class: v.to_owned(),
+            links: Vec::new(),
+        })
+    }
+    fn visit_map<M>(self, mut map: M) -> Result<Container, M::Error>
+    where
+        M: serde::de::MapAccess<'de>,
+    {
+        let mut class = None;
+        let mut links = Vec::new();
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "class" => class = Some(map.next_value::<String>()?),
+                "links" => links = map.next_value::<Vec<Value>>()?,
+                other => return Err(serde::de::Error::unknown_field(other, &["class", "links"])),
+            }
+        }
+        Ok(Container {
+            class: class.ok_or_else(|| serde::de::Error::missing_field("class"))?,
+            links,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Container {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ContainerVisitor)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Graph {
     pub index: u32,
     pub header: Header,
     pub fields: Value,
     pub items: u16,
-    pub containers: BTreeMap<u16, String>,
+    pub containers: BTreeMap<u16, Container>,
     pub nodes: Vec<Node>,
     #[serde(rename = "unknown_nodes")]
     pub unknown_rids: Vec<u16>,
@@ -1219,6 +1330,11 @@ impl Graph {
         self.nodes.get((*self.by_rid.get(usize::from(rid))?)?)
     }
 
+    /// The subgraph box declared at this `m_items` position.
+    pub fn container(&self, pos: u16) -> Option<&Container> {
+        self.containers.get(&pos)
+    }
+
     pub fn state(&self, index: usize) -> Option<&Node> {
         self.node((*self.states.get(index)?)?)
     }
@@ -1283,8 +1399,13 @@ impl Graph {
             .position(|(_, entry)| entry.0 == Some(var))
     }
 
+    /// Unresolved plug links and broken state-group item references.
+    /// Unresolved null links and links to declared containers are valid and
+    /// do not appear in this report; a `{"item":N}` reference with no declared
+    /// container at that item position is a broken bundle (the reference
+    /// extractor emits the form only for entries it recorded as containers).
     fn dangling_links(&self) -> impl Iterator<Item = DanglingLink> + '_ {
-        self.nodes.iter().flat_map(move |node| {
+        let plug_links = self.nodes.iter().flat_map(move |node| {
             node.plugs().into_iter().flat_map(move |(path, plug)| {
                 raw_plug_links(plug)
                     .enumerate()
@@ -1303,7 +1424,24 @@ impl Graph {
                         })
                     })
             })
-        })
+        });
+        let item_refs = self.nodes.iter().flat_map(move |node| {
+            let mut found = Vec::new();
+            collect_item_refs(&node.fields, "", &mut found);
+            found.into_iter().filter_map(move |(path, target)| {
+                if self.containers.contains_key(&target) {
+                    return None;
+                }
+                Some(DanglingLink {
+                    graph: self.index,
+                    source: node.pos,
+                    plug: path,
+                    link_index: 0,
+                    target,
+                })
+            })
+        });
+        plug_links.chain(item_refs)
     }
 
     pub fn graph_refs(&self) -> BTreeSet<u64> {
@@ -1325,6 +1463,15 @@ pub struct GraphBinding {
     pub flags: i64,
 }
 
+/// A persistent volley's landed entity definition from its .003 component map.
+#[derive(Debug, Deserialize)]
+pub struct ProjectileDefinition {
+    pub graphs: Vec<GraphBinding>,
+    pub components: BTreeSet<String>,
+    #[serde(default)]
+    pub raycast_receiver: Option<RaycastReceiver>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Body {
     pub hero: Option<String>,
@@ -1341,6 +1488,11 @@ pub struct Body {
     pub charge_compatibility: Option<ChargeCompatibility>,
     pub manager: Option<u32>,
     pub weapons: Vec<Option<u32>>,
+    /// Initial control options from this hero's settings resource.
+    #[serde(default)]
+    pub boolean_settings: BTreeMap<u32, bool>,
+    #[serde(default)]
+    pub numeric_settings: BTreeMap<u32, f64>,
     #[serde(default)]
     pub ai_weapon_buttons: Map<String, Value>,
     #[serde(default)]
@@ -1350,6 +1502,15 @@ pub struct Body {
     /// None means the local entity definition was unavailable.
     #[serde(default)]
     pub component92_present: Option<bool>,
+    /// Whether the extracted entity definition lacks the native pet-owner component.
+    #[serde(default)]
+    pub pet_component_absent: Option<bool>,
+    /// The entity's native character mover was extracted alongside this definition.
+    #[serde(default)]
+    pub character_mover: bool,
+    /// Native model receiver geometry, independent of health and script roots.
+    #[serde(default)]
+    pub raycast_receiver: Option<RaycastReceiver>,
     /// An omitted list means the source definition was unavailable.
     #[serde(default, deserialize_with = "body_target_tags")]
     pub target_tags: Option<BTreeSet<u64>>,
@@ -1360,7 +1521,19 @@ pub struct Body {
 impl Body {
     /// Complete authored launch-model inventory for the exact skin. Skin zero is stock.
     pub fn model_hardpoints(&self, skin: u64) -> Option<Arc<BTreeSet<u64>>> {
+        Some(Arc::clone(&self.model_hardpoints.get(&skin)?.ids))
+    }
+
+    pub fn model_geometry(&self, skin: u64) -> Option<Arc<ModelHardpoints>> {
         self.model_hardpoints.get(&skin).cloned()
+    }
+
+    pub fn has_model_hardpoints(&self) -> bool {
+        !self.model_hardpoints.is_empty()
+    }
+
+    pub fn has_only_stock_model_hardpoints(&self) -> bool {
+        self.model_hardpoints.len() == 1 && self.model_hardpoints.contains_key(&0)
     }
 }
 
@@ -1765,6 +1938,18 @@ fn compile_directed_numeric_messages(
     Ok(())
 }
 
+/// Effects continued by an authored projectile definition after its initial flight.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProjectileField {
+    Reveal { duration: f64, radius: f64, effect: u64 },
+    Travel {
+        duration: f64, radius: f64, entity: u64, graph: u32,
+        speed: f64, segments: u8, spacing: f64, core_scale: f64,
+        forward_gate: f64, core_damage: f64, outer_damage: f64,
+    },
+}
+
 #[derive(Deserialize)]
 struct Bundle {
     version: u32,
@@ -1780,6 +1965,10 @@ struct Bundle {
     view_sight_profiles: BTreeMap<String, crate::script_init::ViewSightProfile>,
     graphs: Vec<Graph>,
     bodies: BTreeMap<String, Body>,
+    #[serde(default)]
+    persistent_projectiles: BTreeMap<String, ProjectileDefinition>,
+    #[serde(default)]
+    projectile_fields: BTreeMap<String, ProjectileField>,
     #[serde(default)]
     entities: BTreeMap<String, Body>,
     #[serde(default)]
@@ -1860,7 +2049,7 @@ fn room_spatial_requirements(value: &Value) -> RoomSpatialRequirements {
                 }
                 Some(
                     "EntitiesInRadius" | "SegmentClear" | "RayCast" | "EntityRayCast"
-                    | "EntityPosition" | "EntityDirection",
+                    | "EntityPosition" | "EntityDirection" | "STU_0F9E2904" | "STU_C3CA88AA",
                 ) => Queries,
                 Some(class @ ("STU_21A13145" | "STU_2200A66D"))
                     if native_entity_operand(value, class)
@@ -1903,6 +2092,8 @@ pub struct GraphStore {
     uses_spatial_actor_rays: bool,
     uses_host_health_events: bool,
     bodies: BTreeMap<u64, Body>,
+    persistent_projectiles: BTreeMap<u64, ProjectileDefinition>,
+    projectile_fields: BTreeMap<u64, ProjectileField>,
     entities: BTreeMap<u64, Body>,
     mode_variables: BTreeMap<u64, BTreeMap<u32, ModeValue>>,
     mode_scripts: BTreeMap<u64, ModeScripts>,
@@ -2181,13 +2372,16 @@ impl GraphStore {
                 let view_track = node.view_track();
                 requirements.actor_rays |= view_track
                     .as_ref()
-                    .is_some_and(|track| view_sight_profiles.contains_key(&track.profile));
-                if node.declares_health_change_action()
+                    .is_some_and(|track| track.profile.is_some());
+                if node.class == "STU_4BBC5D09"
+                    || node.declares_health_change_action()
                     || node.declares_room_message_action()
                     || node.declares_room_cue_action()
                     || node.directed_numeric_parameter().is_some()
                     || node.tracks_room_actor_identity()
+                    || node.contact_effect_resource().is_some()
                     || view_track.is_some()
+                    || node.class == "STU_861D9015"
                 {
                     requirements.needs = requirements.needs.max(RoomSpatialNeeds::Queries);
                 }
@@ -2200,6 +2394,23 @@ impl GraphStore {
         let uses_host_health_events = graphs
             .values()
             .any(|graph| graph.entry_handlers.contains_key(&health_topic));
+        let persistent_projectiles = keyed_by_guid(bundle.persistent_projectiles)?;
+        let projectile_fields = keyed_by_guid(bundle.projectile_fields)?;
+        for (&definition, profile) in &projectile_fields {
+            let (duration,radius,valid) = match *profile {
+                ProjectileField::Reveal {duration,radius,effect} => (duration,radius,effect >> 48 == 0x04A0),
+                ProjectileField::Travel {duration,radius,entity,graph,speed,segments,spacing,core_scale,
+                    forward_gate,core_damage,outer_damage} => (duration,radius,
+                        persistent_projectiles.contains_key(&entity) && graphs.contains_key(&graph)
+                        && (1..=32).contains(&segments) && (0.0..=1.0).contains(&core_scale)
+                        && forward_gate.is_finite() && forward_gate >= 0.0
+                        && [speed,spacing,core_damage,outer_damage].into_iter().all(|n| n.is_finite() && n>0.0)),
+            };
+            if !persistent_projectiles.contains_key(&definition) || !valid || !(0.0..=60.0).contains(&duration)
+                || duration==0.0 || !radius.is_finite() || radius <= 0.0 {
+                return Err(invalid(format!("invalid projectile field for {definition:#018x}")));
+            }
+        }
         Ok(Self {
             graphs,
             asset_categories,
@@ -2211,6 +2422,8 @@ impl GraphStore {
             uses_host_health_events,
             bodies: keyed_by_guid(bundle.bodies)?,
             entities: keyed_by_guid(bundle.entities)?,
+            persistent_projectiles,
+            projectile_fields,
             mode_variables: keyed_by_guid(bundle.mode_variables)?
                 .into_iter()
                 .map(|(guid, values)| {
@@ -2258,6 +2471,12 @@ impl GraphStore {
             .is_some_and(|rows| !rows.is_empty())
     }
 
+    pub fn has_asset_category_entry(&self, asset: u64) -> bool {
+        self.asset_categories
+            .as_ref()
+            .is_some_and(|rows| rows.contains_key(&asset))
+    }
+
     /// Whether any server graph uses the room's living body snapshot.
     pub fn uses_room_spatial_frame(&self) -> bool {
         self.room_spatial_needs != RoomSpatialNeeds::None
@@ -2290,8 +2509,30 @@ impl GraphStore {
         self.projected_message_topics.contains(&id)
     }
 
+    /// Whether any loaded graph declares a server-executed receiver for `topic`.
+    pub fn has_server_message_receiver(&self, topic: u64) -> bool {
+        self.graphs.values().any(|graph| {
+            graph.nodes.iter().any(|node| {
+                node.runs_on_server()
+                    && matches!(
+                        node.class.as_str(),
+                        "STUStatescriptEntryGameMessage" | "STUStatescriptStateGameMessageEntry"
+                    )
+                    && node.game_message_id() == Some(topic)
+            })
+        })
+    }
+
+    /// Whether the graph exists and every node in it executes only on the client.
+    pub fn is_client_only_graph(&self, index: u32) -> bool {
+        self.graphs.get(&index).is_some_and(|graph| {
+            !graph.nodes.is_empty() && graph.nodes.iter().all(|n| !n.runs_on_server())
+        })
+    }
+
     /// Inspect local graph structure on demand. Unresolved null links and links
-    /// to declared containers are valid and do not appear in this report.
+    /// to declared containers are valid and do not appear in this report;
+    /// state-group `{"item":N}` references must name a declared container.
     pub fn dangling_links(&self) -> impl Iterator<Item = DanglingLink> + '_ {
         self.graphs.values().flat_map(Graph::dangling_links)
     }
@@ -2304,8 +2545,92 @@ impl GraphStore {
         &self.bodies
     }
 
+    /// The authored primary body exported from STUHero.m_gameplayEntity.
+    pub fn hero_gameplay_entity(&self, hero: u64) -> Option<u64> {
+        let mut bodies = self.bodies.iter().filter(|(_, body)|
+            body.hero.as_deref().and_then(parse_guid) == Some(hero));
+        match (bodies.next(), bodies.next()) {
+            (Some((&body, _)), None) => Some(body),
+            (None, None) => self.enemy_pair(hero).map(|pair| pair.body),
+            _ => None,
+        }
+    }
+
+    pub fn bone_reference_point(
+        &self,
+        body: u64,
+        skin: u64,
+        bone: u64,
+        local: [f64; 3],
+    ) -> Option<[f64; 3]> {
+        self.bodies
+            .get(&body)
+            .or_else(|| self.entities.get(&body))?
+            .model_hardpoints
+            .get(&skin)?
+            .bone_reference_point(bone, local)
+    }
+
     pub fn entity_body(&self, guid: u64) -> Option<&Body> {
         self.entities.get(&guid)
+    }
+
+    pub fn raycast_receiver(&self, guid: u64) -> Option<&RaycastReceiver> {
+        self.bodies.get(&guid).or_else(|| self.entities.get(&guid))
+            .and_then(|body| body.raycast_receiver.as_ref())
+            .or_else(|| self.persistent_projectiles.get(&guid)?.raycast_receiver.as_ref())
+    }
+
+    pub fn projectile_field(&self, guid: u64) -> Option<ProjectileField> {
+        self.projectile_fields.get(&guid).copied()
+    }
+
+    pub fn persistent_projectile(&self, guid: u64) -> Option<&ProjectileDefinition> {
+        self.persistent_projectiles.get(&guid)
+    }
+
+    /// Extract the authored `0x0120...` contact-set index from a body or entity's graph schema entries (`0x0D800000000002A3`).
+    pub fn body_contact_set(&self, body_guid: u64) -> Option<u16> {
+        let body = self
+            .bodies
+            .get(&body_guid)
+            .or_else(|| self.entities.get(&body_guid))?;
+        for binding in body.graphs.iter().chain(body.server_graphs.iter()) {
+            let Some(entries) = &binding.sync else {
+                continue;
+            };
+            for entry in entries {
+                if entry.get("m_0D09D2D9").and_then(Value::as_str) != Some("0x0D800000000002A3") {
+                    continue;
+                }
+                let Some(val) = entry.get("m_value") else {
+                    continue;
+                };
+                if val.get("$").and_then(Value::as_str) != Some("STUConfigVarContactSet") {
+                    continue;
+                }
+                if let Some(guid) = val
+                    .get("m_contactSet")
+                    .and_then(Value::as_str)
+                    .and_then(parse_guid)
+                {
+                    let index = (guid & 0xffff) as u16;
+                    if index != 0 {
+                        return Some(index);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn body_contact_sets(&self) -> BTreeMap<u64, u16> {
+        self.bodies
+            .keys()
+            .chain(self.entities.keys())
+            .copied()
+            .filter_map(|guid| self.body_contact_set(guid).map(|cs| (guid, cs)))
+            .collect()
     }
 
     pub fn enemy_pair(&self, hero: u64) -> Option<EnemyPair> {
@@ -2365,6 +2690,7 @@ fn rule_value(value: RuleValue) -> crate::script_wire::Value {
         RuleValue::Bool(value) => Value::Bool(value),
         RuleValue::Integer(value) => Value::Integer(value),
         RuleValue::Float(value) => Value::Float(value),
+        RuleValue::Asset(value) => Value::Asset(value),
     }
 }
 
@@ -2400,20 +2726,70 @@ fn body_target_tags<'de, D: serde::Deserializer<'de>>(
         .transpose()
 }
 
-type ModelHardpointsBySkin = BTreeMap<u64, Arc<BTreeSet<u64>>>;
+type ModelHardpointsBySkin = BTreeMap<u64, Arc<ModelHardpoints>>;
+
+#[derive(Debug, Default)]
+pub struct ModelHardpoints {
+    ids: Arc<BTreeSet<u64>>,
+    reference_positions: Option<BTreeMap<u64, [f64; 3]>>,
+    reference_frames: BTreeMap<u64, [f64;16]>,
+    reference_bones: BTreeMap<u32, [f64; 16]>,
+}
+
+impl ModelHardpoints {
+    pub fn contains(&self, id: &u64) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// Model-space position after applying the bone hierarchy in its reference pose.
+    pub fn reference_position(&self, id: u64) -> Option<[f64; 3]> {
+        self.reference_positions.as_ref()?.get(&id).copied()
+    }
+
+    /// Full hardpoint basis and translation after the authored local transform
+    /// and the selected model skeleton have been composed in the reference pose.
+    pub fn reference_frame(&self, id:u64)->Option<[f64;16]> {
+        self.reference_frames.get(&id).copied()
+    }
+
+    pub fn has_reference_positions(&self) -> bool {
+        self.reference_positions.is_some()
+    }
+
+    /// Transform a bone-local point into reference-pose model space, in metres.
+    /// The model skeleton stores the 32-bit index of each .088 bone, as read
+    /// by TankLib's teResourceGUID.Index. Locale, region and platform bits
+    /// belong to the resource GUID and do not participate in the skeleton index.
+    pub fn bone_reference_point(&self, bone: u64, local: [f64; 3]) -> Option<[f64; 3]> {
+        if bone >> 48 != 0x0880 || !local.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let m = self.reference_bones.get(&(bone as u32))?;
+        let [x, y, z] = local;
+        let point: [f64; 3] =
+            std::array::from_fn(|i| x * m[i] + y * m[4 + i] + z * m[8 + i] + m[12 + i]);
+        point.iter().all(|v| v.is_finite()).then_some(point)
+    }
+}
 
 fn body_model_hardpoints<'de, D: serde::Deserializer<'de>>(
     decoder: D,
 ) -> Result<ModelHardpointsBySkin, D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct ModelHardpoints {
+    struct ModelEntry {
         skin: Value,
         hardpoints: Vec<Value>,
+        #[serde(default)]
+        reference_positions: Option<BTreeMap<String, [f64; 3]>>,
+        #[serde(default)]
+        reference_frames: BTreeMap<String,[f64;16]>,
+        #[serde(default)]
+        reference_bones: Vec<(u32, [f64; 16])>,
     }
 
     let mut by_skin = BTreeMap::new();
-    for entry in Vec::<ModelHardpoints>::deserialize(decoder)? {
+    for entry in Vec::<ModelEntry>::deserialize(decoder)? {
         let skin = asset_guid(&entry.skin)
             .ok_or_else(|| serde::de::Error::custom("model skin must be a canonical GUID"))?;
         let hardpoints = entry
@@ -2427,7 +2803,58 @@ fn body_model_hardpoints<'de, D: serde::Deserializer<'de>>(
                     })
             })
             .collect::<Result<BTreeSet<_>, D::Error>>()?;
-        if by_skin.insert(skin, Arc::new(hardpoints)).is_some() {
+        let reference_positions = entry
+            .reference_positions
+            .map(|entries| -> Result<_, D::Error> {
+                let mut positions = BTreeMap::new();
+                for (key, position) in entries {
+                    let id = asset_guid(&Value::String(key))
+                        .filter(|id| hardpoints.contains(id))
+                        .ok_or_else(|| {
+                            serde::de::Error::custom(
+                                "reference position names an unknown hardpoint",
+                            )
+                        })?;
+                    if !position.iter().all(|axis| axis.is_finite())
+                        || positions.insert(id, position).is_some()
+                    {
+                        return Err(serde::de::Error::custom(
+                            "invalid or repeated hardpoint position",
+                        ));
+                    }
+                }
+                Ok(positions)
+            })
+            .transpose()?;
+        let mut reference_frames=BTreeMap::new();
+        for (key,matrix) in entry.reference_frames {
+            let id=asset_guid(&Value::String(key)).filter(|id|hardpoints.contains(id))
+                .ok_or_else(||serde::de::Error::custom("reference frame names an unknown hardpoint"))?;
+            if !matrix.iter().all(|v|v.is_finite())
+                || [matrix[3],matrix[7],matrix[11],matrix[15]]!=[0.,0.,0.,1.]
+                || reference_positions.as_ref().and_then(|p|p.get(&id))!=Some(&[matrix[12],matrix[13],matrix[14]])
+                || reference_frames.insert(id,matrix).is_some() {
+                return Err(serde::de::Error::custom("invalid or repeated hardpoint reference frame"));
+            }
+        }
+        let mut reference_bones = BTreeMap::new();
+        for (id, matrix) in entry.reference_bones {
+            if !matrix.iter().all(|v| v.is_finite())
+                || [matrix[3], matrix[7], matrix[11], matrix[15]] != [0.0, 0.0, 0.0, 1.0]
+                || reference_bones.insert(id, matrix).is_some()
+            {
+                return Err(serde::de::Error::custom(
+                    "invalid or repeated reference bone transform",
+                ));
+            }
+        }
+        let geometry = ModelHardpoints {
+            ids: Arc::new(hardpoints),
+            reference_positions,
+            reference_frames,
+            reference_bones,
+        };
+        if by_skin.insert(skin, Arc::new(geometry)).is_some() {
             return Err(serde::de::Error::custom("duplicate model skin"));
         }
     }
@@ -2452,6 +2879,42 @@ pub fn field_at<'a>(fields: &'a Value, path: &str) -> Option<&'a Value> {
         }
     }
     Some(value)
+}
+
+/// Collects every exact `{"item":N}` object (a state-group box reference) in
+/// a node's fields, keyed by its field path.
+fn collect_item_refs(value: &Value, path: &str, out: &mut Vec<(String, u16)>) {
+    match value {
+        Value::Object(fields)
+            if fields.len() == 1
+                && fields
+                    .get("item")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u16::try_from(value).ok())
+                    .is_some() =>
+        {
+            out.push((
+                path.to_owned(),
+                u16::try_from(fields["item"].as_u64().unwrap_or_default()).unwrap_or_default(),
+            ));
+        }
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                let name = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                collect_item_refs(item, &name, out);
+            }
+        }
+        Value::Array(values) => {
+            for (index, item) in values.iter().enumerate() {
+                collect_item_refs(item, &format!("{path}[{index}]"), out);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn collect_plugs<'a>(value: &'a Value, path: &str, out: &mut BTreeMap<String, &'a Value>) {
@@ -2795,6 +3258,45 @@ mod tests {
     }
 
     #[test]
+    fn body_contact_set_extracts_authored_index_or_returns_none() {
+        let mut data = fixture();
+        data["bodies"]["0x0400000000000001"] = json!({
+            "hero": null, "name": "Human", "manager": null, "weapons": [],
+            "graphs": [{
+                "graph": 42,
+                "m_1EB5A024": [{
+                    "$": "STUStatescriptSchemaEntry",
+                    "m_0D09D2D9": "0x0D800000000002A3",
+                    "m_value": {"$": "STUConfigVarContactSet", "m_contactSet": "0x01200000000005EE"}
+                }],
+                "m_75408640": 0
+            }]
+        });
+        data["bodies"]["0x0400000000000002"] = json!({
+            "hero": null, "name": "Omnic", "manager": null, "weapons": [],
+            "graphs": [{
+                "graph": 42,
+                "m_1EB5A024": [{
+                    "$": "STUStatescriptSchemaEntry",
+                    "m_0D09D2D9": "0x0D800000000002A3",
+                    "m_value": {"$": "STUConfigVarContactSet", "m_contactSet": "0x01200000000000D5"}
+                }],
+                "m_75408640": 0
+            }]
+        });
+        let catalog = GraphStore::from_json(data.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            catalog.body_contact_set(0x0400_0000_0000_0001),
+            Some(0x05ee)
+        );
+        assert_eq!(
+            catalog.body_contact_set(0x0400_0000_0000_0002),
+            Some(0x00d5)
+        );
+        assert_eq!(catalog.body_contact_set(0x0400_0000_0000_0099), None);
+    }
+
+    #[test]
     fn body_server_graphs_preserve_public_roots_and_bind_variables_in_order() {
         use crate::{
             script_init::{Root, body_roots, player_roots},
@@ -2934,6 +3436,8 @@ mod tests {
             json!([{"mode": mode, "rules": [{"id": 7, "body": "BA", "value": 12}]}]),
             json!([{"mode": mode, "rules": [{"id": 7, "body": "0x0000000000000000", "value": 12}]}]),
             json!([{"mode": mode, "rules": [{"id": 7, "value": [1]}]}]),
+            json!([{"mode": mode, "rules": [{"id": 7, "value": "0x0000000000000000"}]}]),
+            json!([{"mode": mode, "rules": [{"id": 7, "value": "bad"}]}]),
             json!([{"mode": mode, "rules": [{"id": 7, "value": u64::MAX}]}]),
             json!([{"mode": mode, "rules": [{"id": 7}]}]),
             json!([{"mode": mode, "rules": [{"id": 7, "value": 1, "boddy": body}]}]),
@@ -3105,7 +3609,8 @@ mod tests {
 
         data["bodies"][&body]["model_hardpoints"] = json!([
             {"skin": "0x0000000000000000", "hardpoints": []},
-            {"skin": "0x0A6000000000002A", "hardpoints": ["0x0DC0000000000042"]},
+            {"skin": "0x0A6000000000002A", "hardpoints": ["0x0DC0000000000042"],
+             "reference_positions":{"0x0DC0000000000042":[0.4, 0.75, -0.2]}},
         ]);
         let parsed = load(&data).unwrap();
         let definition = &parsed.bodies()[&BODY];
@@ -3115,6 +3620,19 @@ mod tests {
             BTreeSet::from([HARDPOINT])
         );
         assert!(definition.model_hardpoints(SKIN + 1).is_none());
+        assert!(
+            !definition
+                .model_geometry(0)
+                .unwrap()
+                .has_reference_positions()
+        );
+        assert_eq!(
+            definition
+                .model_geometry(SKIN)
+                .unwrap()
+                .reference_position(HARDPOINT),
+            Some([0.4, 0.75, -0.2])
+        );
 
         for invalid in [
             json!([
@@ -3124,9 +3642,68 @@ mod tests {
             json!([{"skin": "0x0A6000000000002A", "hardpoints": ["0x0400000000000042"]}]),
             json!([{"skin": "0x0A6000000000002A", "hardpoints": ["0x0DC0000000000000"]}]),
             json!([{"skin": "0xINVALID", "hardpoints": []}]),
+            json!([{"skin":"0x0000000000000000","hardpoints":[],
+                    "reference_positions":{"0x0DC0000000000042":[1,2,3]}}]),
         ] {
             data["bodies"][&body]["model_hardpoints"] = invalid;
             assert_eq!(load(&data).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+    }
+
+    #[test]
+    fn bone_reference_point_respects_model_skin_resource_type_and_matrix_convention() {
+        let contract: Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/behavior/owner-model-hardpoints-v1.json"
+        ))
+        .unwrap();
+        let input = &contract["input"];
+        let mut data = fixture();
+        let body_key = "0x0400000000000001";
+        let body = asset_guid(&json!(body_key)).unwrap();
+        let bone = asset_guid(&input["bone"]).unwrap();
+        let local = serde_json::from_value(input["bone_local_point"].clone()).unwrap();
+        let expected =
+            serde_json::from_value(contract["expected"]["bone_reference_point"].clone()).unwrap();
+        let load = |d: &Value| GraphStore::from_json(&serde_json::to_vec(d).unwrap());
+        assert_eq!(
+            load(&data)
+                .unwrap()
+                .bone_reference_point(body, 0, bone, local),
+            None
+        );
+        data["bodies"][body_key]["model_hardpoints"] = input["model_hardpoints"].clone();
+        let graphs = load(&data).unwrap();
+        assert_eq!(
+            graphs.bone_reference_point(body, 0, bone, local),
+            Some(expected)
+        );
+        assert_eq!(
+            graphs.bone_reference_point(body, 0, bone | (1 << 32), local),
+            Some(expected)
+        );
+        assert_eq!(graphs.bone_reference_point(body, 1, bone, local), None);
+        let old_skin = asset_guid(&input["model_hardpoints"][1]["skin"]).unwrap();
+        assert_eq!(
+            graphs.bone_reference_point(body, old_skin, bone, local),
+            None
+        );
+        assert_eq!(graphs.bone_reference_point(body, 0, bone + 1, local), None);
+        assert_eq!(
+            graphs.bone_reference_point(body, 0, 0xdc0_0000_0000_00ab, local),
+            None
+        );
+        assert_eq!(
+            graphs.bone_reference_point(body, 0, bone, [f64::NAN; 3]),
+            None
+        );
+        let row = &input["model_hardpoints"][0]["reference_bones"][0];
+        for malformed in [json!([row, row]), json!([[3, [1.0, 2.0]]]), {
+            let mut projective = row.clone();
+            projective[1][3] = json!(1);
+            json!([projective])
+        }] {
+            data["bodies"][body_key]["model_hardpoints"][0]["reference_bones"] = malformed;
+            assert!(load(&data).is_err());
         }
     }
 

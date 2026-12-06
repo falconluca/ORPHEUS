@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "room": {
+    "team": 0,
+    "boxes": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        4,
+        3,
+        4
+      ]
+    ],
+    "modes": [
+      "0x0230000000000018"
+    ]
+  },
+  "inside": [
+    0,
+    1,
+    0
+  ],
+  "outside": [
+    4.01,
+    1,
+    0
+  ],
+  "other_checkpoint": [
+    20,
+    1,
+    0
+  ],
+  "contracts": [
+    "first pick without a body remains available",
+    "H and direct picks require current allied room",
+    "opening inside does not authorize confirmation after leaving",
+    "other team, other mode and retired checkpoint rooms do not authorize",
+    "returning inside allows a different hero",
+    "unknown room metadata fails closed for live bodies",
+    "rooms whose team is provided on activation require a currently active allied spawn inside the same AREA",
+    "temporary control cannot open or confirm hero selection from the original body"
+  ]
+}

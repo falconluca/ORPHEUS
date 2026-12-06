@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        features: [default, inspector]
+        features: [default, inspector, lua-debug]
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -62,6 +62,12 @@ jobs:
       - name: Lint Inspector code
         if: matrix.features == 'inspector'
         run: cargo +stable clippy --locked -p orpheus --features inspector --lib -- -D warnings
+      - name: Lint optional Lua override
+        if: matrix.features == 'lua-debug'
+        run: cargo +stable clippy --locked -p orpheus --all-targets --features lua-debug -- -D warnings
+      - name: Run optional Lua override regressions
+        if: matrix.features == 'lua-debug'
+        run: cargo +stable test --locked -p orpheus --features lua-debug --lib --quiet
       - name: Run Rust protocol regressions
         if: matrix.features == 'default'
         run: |
@@ -94,7 +100,7 @@ jobs:
             'script_init::tests::shared_spatial_owner_absence_contract'
             'script_init::tests::shared_ability_press_window_contract'
             'script_init::tests::shared_stack_admission_contract'
-            'junkenstein_voice::tests::shared_boss_speech_contract'
+            'pve_encounter::voice::tests::shared_boss_speech_contract'
             'linked_aim::tests::shared_captured_aim_numeric_contract'
             'script_enemy::tests::shared_captured_aim_lifecycle_contract'
             'script_init_host_tests::tests::shared_charge_contract'
@@ -110,7 +116,7 @@ jobs:
             'game_bots::tests::shared_flashbang_horizontal_motion_contract'
             'script_init_host_tests::tests::shared_victory_view_route_contract'
             'script_player::tests::shared_deadeye_aim_ray_visibility_contract'
-            'junkenstein_validation::tests::shared_junkenstein_validation_contract'
+            'pve_encounter::validation::tests::shared_junkenstein_validation_contract'
             'game_replication::tests::shared_first_command_anchor_respects_body_and_existing_input_history'
             'jam_framing::tests::shared_framing_contract_survives_every_fragmentation'
             'strict_world_queries_match_shared_contract'
@@ -212,6 +218,14 @@ jobs:
           python -B -m unittest
           scripts.tests.test_receiver_convergence
           scripts.tests.test_runtime_state_metadata
+          scripts.tests.test_model_hardpoints
+          scripts.tests.test_runtime_entrypoint
+          scripts.tests.test_runtime_projectiles
+          scripts.tests.test_runtime_rulesets
+          scripts.tests.test_runtime_status
+          scripts.tests.test_runtime_validation
+          scripts.tests.test_runtime_tools
+          scripts.tests.test_zero_private_inputs
           scripts.tests.test_statescript_coverage
           scripts.tests.test_statescript_evidence
           scripts.tests.test_statescript_scaffold

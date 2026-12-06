@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "input": {
+    "heroes": {
+      "hero": "voice-set"
+    },
+    "criteria": {
+      "criterion": [
+        "stimulus"
+      ]
+    },
+    "sets": {
+      "voice-set": {
+        "stimulus": [
+          "line"
+        ]
+      }
+    },
+    "equipped": {
+      "effect": "stimulus"
+    }
+  },
+  "valid_timing": {
+    "line": 1.25
+  },
+  "invalid_timing": [
+    {},
+    {
+      "line": 0
+    },
+    {
+      "line": -1
+    },
+    {
+      "line": true
+    }
+  ]
+}

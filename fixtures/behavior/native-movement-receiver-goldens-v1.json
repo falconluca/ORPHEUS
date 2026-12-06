@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "evidence": "independent-pinned-reference-bytes",
+  "build": 104319,
+  "basis": {
+    "reference": "python-cedec602c41e/ow174/game/world.py",
+    "world_sha256": "71028e7f189cad8f4d55a411a2577d0320e2a17ccd76a706a0d4103de472a6de",
+    "bits_sha256": "bbda09a12a89ceb85ca664395727d1e6bc5c473ced93e64a21d937a4f94588c8",
+    "native_consumer": "C63CF0 velocity state+90; C0EB10 locomotion current/history inputs",
+    "note": "Literal synthetic packets, no game assets/captures; golden generation imports no Rust writer."
+  },
+  "cases": [
+    {
+      "name": "signed_owner",
+      "packet_hex": "c536306c0350a0020296c3c30224f04824fa2e200107002c6b0300a0ab0d008003030f0c4c7017129001200104001220fe7f02040024c0004002deff03f07c017a430100007c01",
+      "packet_sha256": "61a559cbbf2607188bb16ff2e74d0ffb6c3b822ad30f7d314c8ee60d2d6a07ed",
+      "movement_bits": 481,
+      "movement_sha256": "608555899c859da761a3861c111bc78a572fc464e9432c659838b93a34220248",
+      "expected": {
+        "packet_frame": 7010,
+        "entity": 2684354817,
+        "record_frame": 7007,
+        "flags": 67108866,
+        "yaw": 12000,
+        "pitch": -3000,
+        "body_pitch": 0,
+        "position": [
+          3.125,
+          0.5,
+          -3.75
+        ],
+        "velocity": [
+          0.25,
+          0.75,
+          -2.125
+        ],
+        "throttles": [
+          3,
+          -127
+        ],
+        "input_frame": 7001,
+        "input_throttles": [
+          3,
+          -127
+        ],
+        "speed_scale": 1.0
+      }
+    },
+    {
+      "name": "shield_forward",
+      "packet_hex": "ed36b06e0350a0020296850120010800e01f1240ff3f0108001200012069f600000000",
+      "packet_sha256": "b493c6767f4ed4a659818f1782706e1cd50d0d9501315b6a12f8d982116f70ca",
+      "movement_bits": 194,
+      "movement_sha256": "764076b6a74d93c6349d5c33777f28e4d61f3b8e93a67ba502eaecf0670167e5",
+      "expected": {
+        "packet_frame": 7030,
+        "entity": 2684354817,
+        "record_frame": 7030,
+        "flags": 0,
+        "yaw": 0,
+        "pitch": 0,
+        "body_pitch": 0,
+        "position": [
+          -1.5,
+          1.0,
+          2.0
+        ],
+        "velocity": [
+          0.0,
+          0.0,
+          3.849609375
+        ],
+        "throttles": [
+          0,
+          127
+        ],
+        "input_frame": null,
+        "input_throttles": [
+          0,
+          127
+        ],
+        "speed_scale": 1.0
+      }
+    },
+    {
+      "name": "stopped_history",
+      "packet_hex": "293770720350a00202969b010724000180296e0000c03f2480fe7f021000242002000000",
+      "packet_sha256": "ff1174f723a276398b276e8a55f102458a518e14e427161fc3c4129989ec6480",
+      "movement_bits": 205,
+      "movement_sha256": "f52900c0a3dd2b3ac9ff95584144e078e20c3929a63e1149f1849e66e0d611b2",
+      "expected": {
+        "packet_frame": 7060,
+        "entity": 2684354817,
+        "record_frame": 7059,
+        "flags": 0,
+        "yaw": 0,
+        "pitch": 0,
+        "body_pitch": 0,
+        "position": [
+          -1.5,
+          1.0,
+          2.125
+        ],
+        "velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "throttles": [
+          0,
+          0
+        ],
+        "input_frame": 7050,
+        "input_throttles": [
+          0,
+          127
+        ],
+        "speed_scale": 1.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "evidence": "synthetic-rust",
+  "case_id": "projectile-native-continuation.v1",
+  "input": {
+    "query_entity": 42,
+    "creator": 43,
+    "reference": 44,
+    "original_source": 45,
+    "placements": [
+      {
+        "graph": 32111,
+        "node_base": 0
+      },
+      {
+        "graph": 32112,
+        "node_base": 12
+      }
+    ],
+    "cases": [
+      {
+        "kind": "subject_only",
+        "attach": false,
+        "bone": false
+      },
+      {
+        "kind": "hardpoint",
+        "attach": true,
+        "bone": true
+      },
+      {
+        "kind": "support",
+        "attach": true,
+        "bone": false
+      }
+    ]
+  },
+  "expected": {
+    "selectors": [
+      0,
+      1,
+      2
+    ],
+    "physical_sender_retained": true,
+    "termination_on": [
+      "impact",
+      "expiry"
+    ],
+    "play_parameters_preserved": 7,
+    "one_continuation_entity": true
+  }
+}

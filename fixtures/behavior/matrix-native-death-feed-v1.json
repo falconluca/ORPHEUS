@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "build": 104319,
+  "scenario": "actual UDP Q/confirmation Matrix and primary lethal through native receiver; identical no-cast control",
+  "input": {
+    "target_health": 90,
+    "primary_native_damage": 72,
+    "amplified_native_damage": 144
+  },
+  "native": {
+    "weapon_graph": "1932",
+    "weapon_node": 10,
+    "weapon_loadout": "0B90000000000244",
+    "death_message": "024000000000003E",
+    "killing_weapon_parameter": "0A400000000003E6",
+    "native_weapon_variable": 9300,
+    "sources_parameter": "0A400000000003E7",
+    "sources_variable": 9296,
+    "additional_sources_parameter": "0A400000000003E8",
+    "additional_sources_variable": 9297,
+    "feed_graph": "0C18",
+    "feed_state": 26,
+    "feed_state_class": "STU_9D7BF987",
+    "client_event": "0240000000000765",
+    "jam_elimination": 25005
+  },
+  "checks": [
+    "control72leaves90HP target alive",
+    "actualMatrix lethal removes health with native244weapon",
+    "JAM25005weapon matches authoritativeDied and received observer target variables",
+    "record sources9296/9297 separately; do not relabel weapon as Matrix ultimate"
+  ],
+  "remaining": [
+    "exact native meaning of003E7/003E8 and self-caster suppression requires native proof",
+    "second peer distribution still pending; first diagnostic observes target through actual owner datagrams and ACK"
+  ]
+}

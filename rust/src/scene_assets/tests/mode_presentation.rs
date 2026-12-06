@@ -33,11 +33,18 @@ fn prepared_practice_mode_frame_exposes_authored_nameplate_variables() {
     let frame = scene.mode_ui();
     let mut reader = BitReader::with_range(frame.as_bytes(), 0, frame.bit_len()).unwrap();
 
-    // Read the parentless presentation descriptor and the entity-wide variable list.
+    // Read the Practice Range root (0x13C0), nested 0x0CB6 child (parent 1, st 21), and entity-wide variables.
     assert_eq!(reader.bits(2).unwrap(), 0);
     assert_eq!(reader.w_u16().unwrap(), 1);
-    assert_eq!(reader.bits(16).unwrap(), 0x0cb6);
+    assert_eq!(reader.bits(16).unwrap(), 0x13c0);
     assert_eq!(reader.bits(4).unwrap(), 0);
+    assert_eq!(reader.w_u16().unwrap(), 1);
+    assert_eq!(reader.bits(16).unwrap(), 0x0cb6);
+    assert_eq!(reader.bits(2).unwrap(), 0);
+    assert!(reader.bit().unwrap(), "0x0CB6 has parent 0x13C0");
+    assert_eq!(reader.w_var().unwrap(), 1);
+    assert_eq!(reader.w_var().unwrap(), 21);
+    assert!(!reader.bit().unwrap(), "no references");
     assert_eq!(reader.w_u16().unwrap(), 0);
     assert!(reader.bit().unwrap());
     let expected = [(9525, true), (9539, true), (27534, false)];

@@ -15,7 +15,7 @@ pub(super) struct Startup {
     pub scripts: [u32; 2],
 }
 
-fn receive_request(state: &mut State, server: &UdpSocket, now: Duration) {
+pub(super) fn receive_request(state: &mut State, server: &UdpSocket, now: Duration) {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut buffer = [0; MAX_DATAGRAM];
     loop {
@@ -57,17 +57,35 @@ pub(super) fn join(
     bot: u32,
     names: &mut BTreeMap<u32, String>,
 ) -> Startup {
-    join_observed(state, server, client, schemas, bot, names, |_, _, _| {})
+    join_observed(
+        state,
+        server,
+        client,
+        schemas,
+        (bot, crate::game_heroes::SOLDIER),
+        names,
+        |_, _, _| {},
+    )
 }
 
 pub(super) fn join_observed(
+    state:&mut State,server:&UdpSocket,client:&mut Client,schemas:&Schemas,
+    actors:(u32,u64),names:&mut BTreeMap<u32,String>,
+    mut observe:impl FnMut(&Packet,crate::game_replication::BodyId,&DeliveryReport<Arc<Record>>),
+)->Startup {
+    join_all_observed(state,server,client,schemas,actors,names,|packet,body,receipt| {
+        if let Some(body)=body {observe(packet,body,receipt);}
+    })
+}
+
+pub(super) fn join_all_observed(
     state: &mut State,
     server: &UdpSocket,
     client: &mut Client,
     schemas: &Schemas,
-    bot: u32,
+    (bot, hero): (u32, u64),
     names: &mut BTreeMap<u32, String>,
-    mut observe: impl FnMut(&Packet, crate::game_replication::BodyId, &DeliveryReport<Arc<Record>>),
+    mut observe: impl FnMut(&Packet, Option<crate::game_replication::BodyId>, &DeliveryReport<Arc<Record>>),
 ) -> Startup {
     client.send(SYN, Vec::new());
     receive_request(state, server, Duration::ZERO);
@@ -105,10 +123,9 @@ pub(super) fn join_observed(
         if peer.world.identity_ready(bot) {
             acks.entry("bot_create").or_insert(tick);
         }
+        // Some consumers need NPC baselines sent before the owner's body exists.
+        observe(&sent,peer.world.active_body_id(),&receipt);
         if let Some(id) = peer.world.spawned_body() {
-            if let Some(body) = peer.world.active_body_id() {
-                observe(&sent, body, &receipt);
-            }
             names.insert(id, "player/0/body/1".to_string());
             if peer.world.identity_ready(id) {
                 acks.entry("owner_create").or_insert(tick);
@@ -157,7 +174,7 @@ pub(super) fn join_observed(
                 schemas,
                 1,
                 crate::game_parameters::PICK_HERO,
-                crate::game_heroes::SOLDIER.to_le_bytes().to_vec(),
+                hero.to_le_bytes().to_vec(),
             );
             picked = true;
         } else {

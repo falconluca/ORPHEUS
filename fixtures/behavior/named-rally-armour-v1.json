@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "case_id": "rally-named-armour.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "source": {
+    "basis": "A recipient accumulates independent armour grants from a periodic ability. The recipient's graph limits their combined balance. Damage consumes shields and then temporary armour before base armour. Each grant expires on its own deadline."
+  },
+  "input": {
+    "identifier": "0x0D800000000032B3",
+    "base_health": 100,
+    "base_armour": 50,
+    "base_shields": 10,
+    "pulse_amount": 15,
+    "cap": 100,
+    "lifetime_ms": 30000,
+    "pulse_frames": [32, 63, 94, 125, 157, 188, 219, 250]
+  },
+  "expected": {
+    "balances": [15, 30, 45, 60, 75, 90, 100, 100],
+    "after_first_expiry": 85,
+    "after_final_expiry": 0
+  }
+}

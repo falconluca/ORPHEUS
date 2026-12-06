@@ -5,8 +5,194 @@ use serde_json::json;
 
 use crate::script_graph::GraphStore;
 
+mod body_points;
+mod hardpoint_frames;
 mod degree_trigonometry;
+mod radian_trigonometry;
+mod direction_limits;
 mod entity_ray_cast;
+
+#[test]
+fn charge_cone_atan2_uses_y_then_x_and_returns_degrees() {
+    for (y, x, expected) in [(0.0, 1.0, 0.0), (1.0, 0.0, 90.0), (-1.0, 0.0, -90.0)] {
+        let config = expression(json!([6, 0, 6, 1, 49, 0]), &[], &[y, x], &[]);
+        assert_eq!(
+            evaluate(&config, &mut Vars::default()).unwrap(),
+            Value::Float(expected)
+        );
+    }
+}
+
+#[test]
+fn barrier_health_scale_uses_the_actor_ruleset() {
+    struct Rules {
+        key: u32,
+        value: Value,
+    }
+    impl Context for Rules {
+        fn ruleset(&mut self, id: u32) -> Value {
+            assert_eq!(id, self.key);
+            self.value.clone()
+        }
+    }
+
+    let fixture: Json = serde_json::from_str(include_str!(
+        "../../../../../fixtures/behavior/statescript-barrier-health-scale-v1.json"
+    ))
+    .unwrap();
+    let key = fixture["input"]["rule"]
+        .as_u64()
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let config = json!({"$": "STU_295F1CDE", "m_EE729DCB": 0});
+    let values = fixture["input"]["values"].as_array().unwrap();
+    let expected = fixture["expected"].as_array().unwrap();
+    assert_eq!(values.len(), expected.len());
+    for (value, expected) in values.iter().zip(expected) {
+        let value = match value {
+            Json::Null => Value::Null,
+            Json::Number(value) => value
+                .as_i64()
+                .map_or_else(|| Value::Float(value.as_f64().unwrap()), Value::Integer),
+            Json::Bool(value) => Value::Bool(*value),
+            _ => panic!("unexpected ruleset test value"),
+        };
+        let result = evaluate(&config, &mut Rules { key, value });
+        if let Some(expected) = expected.as_f64() {
+            assert_eq!(result, Ok(Value::Float(expected)));
+        } else {
+            assert_eq!(
+                result,
+                Err(EvalError::MalformedConfig(
+                    "invalid barrier health multiplier"
+                ))
+            );
+        }
+    }
+}
+
+#[test]
+fn wheel_selection_resolves_authored_slot_and_equipped_spray() {
+    struct Equipped {
+        slot: usize,
+        spray: u64,
+    }
+
+    impl Context for Equipped {
+        fn owner(&mut self) -> Value {
+            Value::Entity(0xa000_0101)
+        }
+
+        fn equipped_cosmetic(
+            &mut self,
+            entity: u32,
+            slot: usize,
+            cosmetic: EquippedCosmetic,
+        ) -> Option<u64> {
+            assert_eq!(cosmetic, EquippedCosmetic::Spray);
+            (entity == 0xa000_0101).then_some(if slot == self.slot { self.spray } else { 0 })
+        }
+    }
+
+    let fixture: Json = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../fixtures/behavior/wheel-selection-ingress-v1.json"
+    )))
+    .unwrap();
+    let cases = &fixture["slot_cases"];
+    let spray = &cases["spray"];
+    let parse_asset =
+        |value: &Json| orpheus_runtime::format::parse_guid(value.as_str().unwrap()).unwrap();
+    let mut host = Equipped {
+        slot: usize::try_from(spray["slot"].as_u64().unwrap()).unwrap(),
+        spray: parse_asset(&spray["equipped"]),
+    };
+    let selection = |class: &str, guid: &Json| {
+        json!({
+            "$":class,
+            "m_548E5344":{"$":"STU_B70476F3","m_548E5344":guid,"m_resourceKey":null}
+        })
+    };
+    for (kind, class) in [("emote", "STU_3E7F59D8"), ("voice", "STU_955C40AE")] {
+        let case = &cases[kind];
+        assert_eq!(
+            evaluate(&selection(class, &case["action"]), &mut host),
+            Ok(Value::Integer(case["index"].as_i64().unwrap()))
+        );
+    }
+    for case in spray["cases"].as_array().unwrap() {
+        let equipped = json!({
+            "$":"STU_17B517B9","m_entity":{"$":"STU_B5A0CAF0"},
+            "m_slot":selection("STU_2E708EC1", &case["action"]),"m_resourceKey":null
+        });
+        assert_eq!(
+            evaluate(&equipped, &mut host),
+            Ok(Value::Asset(parse_asset(&case["expected"])))
+        );
+    }
+}
+
+#[test]
+fn emote_lookups_read_the_selected_body_slot() {
+    struct Equipped {
+        alias: u64,
+        blend_tree: u64,
+    }
+    impl Context for Equipped {
+        fn owner(&mut self) -> Value {
+            Value::Entity(0xa000_0101)
+        }
+
+        fn equipped_cosmetic(
+            &mut self,
+            entity: u32,
+            slot: usize,
+            cosmetic: EquippedCosmetic,
+        ) -> Option<u64> {
+            if entity != 0xa000_0101 {
+                return None;
+            }
+            Some(match (cosmetic, slot) {
+                (EquippedCosmetic::EmoteAlias, 1) => self.alias,
+                (EquippedCosmetic::EmoteBlendTree, 1) => self.blend_tree,
+                _ => 0,
+            })
+        }
+    }
+    let fixture: Json = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../fixtures/behavior/wheel-emote-presentation-v1.json"
+    )))
+    .unwrap();
+    let asset = |key| {
+        orpheus_runtime::format::parse_guid(fixture["rust_asset_lookup"][key].as_str().unwrap())
+            .unwrap()
+    };
+    let mut context = Equipped {
+        alias: asset("alias"),
+        blend_tree: asset("blend_tree"),
+    };
+    let owner = json!({"$":"STU_B5A0CAF0"});
+    let slot = json!({"$":"STU_3E7F59D8","m_548E5344":{
+        "$":"STU_B70476F3","m_548E5344":fixture["input"]["chosen_action"]
+    }});
+    let alias =
+        json!({"$":"STU_250DEABD","m_target":{"$":"STU_33980609","m_entity":owner},"m_slot":slot});
+    let no_animation = json!({"$":"STUConfigVarAnimation","m_animation":null,"m_resourceKey":null});
+    assert_eq!(evaluate(&no_animation, &mut context), Ok(Value::Asset(0)));
+    let mut blend = json!({"$":"STU_DF7C7C63","m_resourceKey":null,"m_entity":owner,"m_slot":slot});
+    assert_eq!(
+        evaluate(&alias, &mut context),
+        Ok(Value::Asset(context.alias))
+    );
+    assert_eq!(
+        evaluate(&blend, &mut context),
+        Ok(Value::Asset(context.blend_tree))
+    );
+    blend["m_slot"] = json!({"$":"STUConfigVarInt","m_value":-1});
+    assert_eq!(evaluate(&blend, &mut context), Ok(Value::Asset(0)));
+}
 
 struct CatalogContext(GraphStore);
 
@@ -579,10 +765,33 @@ fn shared_total_health_contract() {
 }
 
 #[test]
+fn current_possessor_reads_the_first_body_of_a_play_script_parameter() {
+    struct Bodies(Value);
+    impl Context for Bodies {
+        fn variable(&mut self, _: Variable) -> Value {
+            self.0.clone()
+        }
+        fn related_entity(&mut self, relation: EntityRelation, entity: u32) -> Option<u32> {
+            assert_eq!(relation, EntityRelation::CurrentPossessor);
+            (entity == 42).then_some(7)
+        }
+    }
+    let select = json!({"$":"STU_F7262B36","m_801B298F":{
+        "$":"STUConfigVarDynamic", "m_60DB8F99":false, "m_identifier":41
+    }});
+    for value in [Value::Entity(42), Value::Array(vec![Value::Entity(42), Value::Entity(99)])] {
+        assert_eq!(evaluate(&select, &mut Bodies(value)), Ok(Value::Entity(7)));
+    }
+    let wrong_first = Value::Array(vec![Value::Integer(42), Value::Entity(42)]);
+    assert!(evaluate(&select, &mut Bodies(wrong_first)).is_err());
+}
+
+#[test]
 fn creator_body_selector_uses_the_typed_host_relation() {
     struct Host {
         target: Value,
         creator: Option<u32>,
+        relation: EntityRelation,
         requests: Vec<u32>,
     }
     impl Context for Host {
@@ -598,7 +807,7 @@ fn creator_body_selector_uses_the_typed_host_relation() {
         }
 
         fn related_entity(&mut self, relation: EntityRelation, entity: u32) -> Option<u32> {
-            assert_eq!(relation, EntityRelation::CreatorBody);
+            assert_eq!(relation, self.relation);
             self.requests.push(entity);
             self.creator
         }
@@ -616,6 +825,12 @@ fn creator_body_selector_uses_the_typed_host_relation() {
         let mut host = Host {
             target,
             creator: case["creator"].as_u64().map(|entity| entity as u32),
+            relation: match case["relation"].as_str().unwrap_or("creator") {
+                "creator" => EntityRelation::CreatorBody,
+                "reference" => EntityRelation::ScriptReferenceEntity,
+                "original_source" => EntityRelation::ScriptOriginalSourceEntity,
+                _ => panic!("unknown contract relation"),
+            },
             requests: Vec::new(),
         };
         let mut config = json!({
@@ -836,6 +1051,44 @@ impl Context for Natives {
     fn reference_native(&mut self, class: &str) {
         self.reported.push(class.to_owned());
     }
+}
+
+#[test]
+fn qualified_ruleset_reads_the_rule_for_the_entity_without_reinterpreting_its_value_as_a_key() {
+    struct Rules(Option<Value>);
+    impl Context for Rules {
+        fn owner(&mut self) -> Value {
+            Value::Entity(46)
+        }
+        fn entity_ruleset(&mut self, entity: u32, id: u32) -> Option<Value> {
+            assert_eq!((entity, id), (46, 902));
+            self.0.clone()
+        }
+        fn entity_member(&mut self, entity: u32, id: u32) -> Option<Value> {
+            assert_eq!((entity, id), (46, 902));
+            Some(Value::Integer(613))
+        }
+        fn ruleset(&mut self, id: u32) -> Value {
+            assert_eq!(id, 613);
+            Value::Bool(false)
+        }
+    }
+    let member = expression(
+        json!([14, 0, 7, 0, 15, 0]),
+        &[variable(902, Scope::Instance)],
+        &[],
+        &[json!({"$":"STU_B5A0CAF0"})],
+    );
+    let rule = json!({"$":"STU_3832D36C","m_value":member});
+    assert_eq!(
+        evaluate(&rule, &mut Rules(Some(Value::Float(0.25)))),
+        Ok(Value::Float(0.25))
+    );
+    assert_eq!(evaluate(&rule, &mut Rules(None)), Ok(Value::Bool(false)));
+    assert_eq!(
+        evaluate(&member, &mut Rules(Some(Value::Float(0.25)))),
+        Ok(Value::Integer(613))
+    );
 }
 
 #[test]
@@ -1071,6 +1324,20 @@ fn enemy_hero_and_health_queries_preserve_known_and_unknown_entities() {
         ),
         Ok(Value::Asset(0x0400_0000_0000_171c))
     );
+    assert_eq!(
+        evaluate(
+            &json!({"$":"STU_8556841E","m_entityDef":null,"m_resourceKey":null}),
+            &mut EmptyContext
+        ),
+        Ok(Value::Asset(0))
+    );
+    for config in [
+        json!({"$":"STU_8556841E"}),
+        json!({"$":"STU_8556841E","m_entityDef":null}),
+        json!({"$":"STU_8556841E","m_resourceKey":null}),
+    ] {
+        assert!(evaluate(&config, &mut EmptyContext).is_err(), "{config}");
+    }
     let mut keyed = hero;
     keyed["m_resourceKey"] = json!("0x0A90000000000001");
     assert!(evaluate(&keyed, &mut EnemyFacts).is_err());
@@ -1705,6 +1972,22 @@ fn entity_filter(exclusion: u64) -> Json {
 }
 
 #[test]
+fn recipient_self_filter_preserves_category_and_excluded_tag() {
+    let case: Json = serde_json::from_str(include_str!(
+        "../../../../../fixtures/behavior/sound-barrier-v1.json"
+    )).unwrap();
+    let config = json!({"$":"STU_AC829876", "m_entity":{"$":"STU_B5A0CAF0"},
+        "m_filter":case["recipient_filter"]});
+    let tag = 0x0d60_0000_0000_06ad;
+    for (flags, tagged, accepted) in [(1, false, true), (1, true, false), (16, false, false)] {
+        let mut host = FilterWorld {
+            entity: Some(FILTER_OWNER), flags: Some(flags), tags: BTreeMap::from([(tag, tagged)]),
+        };
+        assert_eq!(evaluate(&config, &mut host), Ok(Value::Bool(accepted)));
+    }
+}
+
+#[test]
 fn entity_filter_distinguishes_rejection_from_unavailable_facts() {
     let mut config = entity_filter(2);
     config["m_filter"]["m_9C7BD8B8"] =
@@ -1740,6 +2023,14 @@ fn entity_filter_distinguishes_rejection_from_unavailable_facts() {
     let mut config = entity_filter(0);
     config["m_filter"]["m_84065FD1"] = json!(0);
     assert_eq!(evaluate(&config, &mut world), Ok(Value::Bool(true)));
+    // Transcendence's aura names no `any` bit, requires bit 0 and excludes 0x200010.
+    let mut config = entity_filter(0x20_0010);
+    config["m_filter"]["m_84065FD1"] = json!(0);
+    config["m_filter"]["m_1E14CCA8"] = json!(1);
+    for (flags, accepted) in [(0x100_0041, true), (0x80_0041, true), (0x40, false), (0x11, false)] {
+        world.flags = Some(flags);
+        assert_eq!(evaluate(&config, &mut world), Ok(Value::Bool(accepted)), "{flags:#x}");
+    }
 }
 
 #[test]
@@ -2335,6 +2626,50 @@ fn native_pitched_direction_reads_known_entity_pose_without_a_placement_gate() {
         Err(EvalError::UnsupportedConfig(_))
     ));
     assert!(host.reads.is_empty());
+}
+
+#[test]
+fn target_tag_array_and_capsule_radius_m_entity_fallback_evaluate_cleanly() {
+    struct DoomfistHost;
+    impl Context for DoomfistHost {
+        fn owner(&mut self) -> Value {
+            Value::Entity(0xa000_0001)
+        }
+        fn variable(&mut self, variable: Variable) -> Value {
+            match variable.id {
+                10 => Value::Array(vec![Value::Entity(0xa000_0002), Value::Entity(0xa000_0003)]),
+                11 => Value::Array(Vec::new()),
+                _ => Value::Null,
+            }
+        }
+        fn has_target_tag(&mut self, entity: u32, tag: u64) -> Option<bool> {
+            Some(entity == 0xa000_0003 && tag == 0x0d60_0000_0000_003a)
+        }
+    }
+
+    let mut host = DoomfistHost;
+    let radius_cfg = json!({
+        "$": "STU_F7FD94F9",
+        "m_A83C2C26": null,
+        "m_entity": { "$": "STU_B5A0CAF0", "m_EE729DCB": 0 }
+    });
+    assert_eq!(evaluate(&radius_cfg, &mut host), Ok(Value::Float(0.55)));
+
+    let tag_hit = json!({
+        "$": "STU_25ECB55F",
+        "m_entity": { "$": "STUConfigVarDynamic", "m_60DB8F99": 0, "m_identifier": 10 },
+        "m_88B0050A": "0x0D6000000000003A",
+        "m_EE729DCB": 0
+    });
+    assert_eq!(evaluate(&tag_hit, &mut host), Ok(Value::Bool(true)));
+
+    let tag_empty = json!({
+        "$": "STU_25ECB55F",
+        "m_entity": { "$": "STUConfigVarDynamic", "m_60DB8F99": 0, "m_identifier": 11 },
+        "m_88B0050A": "0x0D6000000000003A",
+        "m_EE729DCB": 0
+    });
+    assert_eq!(evaluate(&tag_empty, &mut host), Ok(Value::Bool(false)));
 }
 
 #[test]
@@ -4125,3 +4460,317 @@ fn ray_cast_distinguishes_hits_misses_invalid_inputs_and_unavailable_geometry() 
     ));
     assert!(host.calls.is_empty());
 }
+
+/// Reference-parity host for the component policy (runtime.py 685..693 and
+/// 1295..1307): with `strict` false every unresolved native lands on the
+/// `default_native` warn-and-null path; with `strict` true every one of
+/// them is a report. The tag data and filter flags stay absent either way,
+/// exactly like a body whose components never arrived.
+#[derive(Clone, Copy)]
+struct PolicyHost {
+    strict: bool,
+}
+
+impl PolicyHost {
+    fn evaluate(&self, config: &Json) -> Result<Value, EvalError> {
+        let mut host = *self;
+        crate::script_expr::evaluate(config, &mut host)
+    }
+}
+
+impl Context for PolicyHost {
+    fn strict(&self) -> bool {
+        self.strict
+    }
+    fn owner(&mut self) -> Value {
+        Value::Entity(123)
+    }
+    fn has_target_tag(&mut self, _entity: u32, _tag: u64) -> Option<bool> {
+        None
+    }
+    fn entity_filter_flags(&mut self, _entity: u32) -> Option<u64> {
+        None
+    }
+}
+
+/// The four authored operand shapes pinned from the real 104319 report
+/// sites (bare tutorial predicate, bare mode-entity reader, owner target-tag
+/// query with the authored guid string, owner filter with the full any-mask
+/// and one excluded state tag). Positions and identifiers carry no meaning
+/// here; only the shapes do.
+fn policy_probe_queries() -> [(&'static str, Json); 4] {
+    [
+        (
+            "tutorial predicate",
+            json!({"$":"STU_A77AC2AC","m_EE729DCB":0}),
+        ),
+        (
+            "mode entity reader",
+            json!({"$":"STU_A3DEF368","m_EE729DCB":0}),
+        ),
+        (
+            "owner target tag",
+            json!({"$":"STU_25ECB55F","m_EE729DCB":0,
+            "m_88B0050A":"0x0D60000000000042",
+            "m_entity":{"$":"STU_B5A0CAF0","m_EE729DCB":0}}),
+        ),
+        (
+            "owner entity filter",
+            json!({"$":"STU_AC829876","m_EE729DCB":0,
+            "m_entity":{"$":"STU_B5A0CAF0","m_EE729DCB":0},
+            "m_filter":{"$":"STUConfigVarFilter","m_93FA1642":null,
+                "m_84065FD1":1073741823,"m_1E14CCA8":0,"m_4EA686DB":0,
+                "m_27CF71D5":0,"m_66747E7D":0,"m_89831602":0,"m_condition":null,
+                "m_9C7BD8B8":{"$":"STU_357DABBB","m_resourceKey":null,"m_EE729DCB":0,
+                    "m_7D7C86A1":null},
+                "m_B486603E":null,
+                "m_8B2A4DF3":{"$":"STU_357DABBB","m_resourceKey":null,"m_EE729DCB":0,
+                    "m_7D7C86A1":"0x0D60000000000069"},
+                "m_F61726FE":null,"m_B40362FC":null,"m_EE729DCB":0}}),
+        ),
+    ]
+}
+
+#[test]
+fn the_normal_policy_answers_unresolved_natives_as_typed_null() {
+    for (label, query) in policy_probe_queries() {
+        assert_eq!(
+            PolicyHost { strict: false }.evaluate(&query),
+            Ok(Value::Null),
+            "{label} must land on the reference default_native null"
+        );
+    }
+}
+
+#[test]
+fn the_strict_policy_keeps_every_unresolved_native_a_report() {
+    for (label, query) in policy_probe_queries() {
+        let class = class(&query).unwrap_or_default();
+        assert!(
+            matches!(
+                PolicyHost { strict: true }.evaluate(&query),
+                Err(EvalError::UnsupportedConfig(ref rejected)) if rejected == class
+            ),
+            "{label} must stay loud under the strict policy: {:?}",
+            PolicyHost { strict: true }.evaluate(&query)
+        );
+    }
+}
+
+#[test]
+fn the_normal_policy_nulls_the_tag_query_but_keeps_a_resolved_answer() {
+    // The tag query answers null only while the component is absent; a body
+    // that does carry its (empty) tag set keeps answering the boolean, in
+    // both policies (scene.py 1674..1677 reads the list, not the policy).
+    struct Tagged(PolicyHost, bool);
+    impl Context for Tagged {
+        fn strict(&self) -> bool {
+            self.0.strict
+        }
+        fn owner(&mut self) -> Value {
+            Value::Entity(123)
+        }
+        fn has_target_tag(&mut self, _entity: u32, tag: u64) -> Option<bool> {
+            Some(self.1 && tag == 0x0d60_0000_0000_0042)
+        }
+    }
+    let query = json!({"$":"STU_25ECB55F","m_EE729DCB":0,
+        "m_88B0050A":"0x0D60000000000042",
+        "m_entity":{"$":"STU_B5A0CAF0","m_EE729DCB":0}});
+    for strict in [false, true] {
+        for (present, answer) in [(true, true), (false, false)] {
+            let mut host = Tagged(PolicyHost { strict }, present);
+            assert_eq!(
+                crate::script_expr::evaluate(&query, &mut host),
+                Ok(Value::Bool(answer)),
+                "resolved tag data answers the boolean under both policies (strict {strict})"
+            );
+        }
+    }
+}
+
+#[test]
+fn track_b2_config_vars_evaluate_generically() {
+    struct Host;
+    impl Context for Host {
+        fn static_target(&mut self, tag: u64) -> Option<u32> {
+            (tag == 0x0D60_0000_0000_02AD).then_some(77)
+        }
+        fn variable(&mut self, variable: Variable) -> Value {
+            if variable.id == 61 {
+                Value::Integer(42)
+            } else {
+                Value::Null
+            }
+        }
+    }
+    let mut host = Host;
+    assert_eq!(
+        evaluate(
+            &json!({"$": "STUConfigVarAnimAlias", "m_animAlias": "0x0C800000000000A9"}),
+            &mut host
+        ),
+        Ok(Value::Asset(0x0C80_0000_0000_00A9))
+    );
+    assert_eq!(
+        evaluate(
+            &json!({"$": "STUConfigVarDataFlow", "m_5A6D4FBD": "0x04800000000005E2"}),
+            &mut host
+        ),
+        Ok(Value::Asset(0x0480_0000_0000_05E2))
+    );
+    assert_eq!(
+        evaluate(&json!({"$": "STU_BD2D717B", "m_B257A3A4": 1}), &mut host),
+        Ok(Value::Bool(true))
+    );
+    assert_eq!(
+        evaluate(&json!({"$": "STU_BD2D717B", "m_B257A3A4": 0}), &mut host),
+        Ok(Value::Bool(false))
+    );
+    assert_eq!(
+        evaluate(
+            &json!({
+                "$": "STU_8529C204",
+                "m_out_Var": {"$": "STUConfigVarDynamic", "m_identifier": 61},
+                "m_value": {"$": "STUConfigVarInt", "m_value": 9}
+            }),
+            &mut host
+        ),
+        Ok(Value::Integer(9))
+    );
+    assert_eq!(
+        evaluate(
+            &json!({
+                "$": "STU_EB216A0B",
+                "m_filter": null,
+                "m_8B2A4DF3": null,
+                "m_9C7BD8B8": null,
+                "m_B486603E": {"$": "STU_357DABBB", "m_7D7C86A1": "0x0D600000000002AD"}
+            }),
+            &mut host
+        ),
+        Ok(Value::Entity(77))
+    );
+}
+
+
+#[test]
+fn native_filter_masks_combine_class_and_relation_any_all_and_exclude() {
+    struct Host<'a> {fixture:&'a Json,case:&'a Json}
+    impl Context for Host<'_> {
+        fn owner(&mut self)->Value {Value::Entity(self.fixture["source"].as_u64().unwrap() as u32)}
+        fn variable(&mut self,_:Variable)->Value {Value::Entity(self.case["target"].as_u64().unwrap() as u32)}
+        fn entity_filter_flags(&mut self,entity:u32)->Option<u64> {
+            if entity==self.fixture["source"].as_u64().unwrap() as u32 {self.fixture["source_flags"].as_u64()}
+            else {self.case["target_flags"].as_u64()}
+        }
+        fn entities_hostile(&mut self,_:u32,_:u32,_:bool)->Option<bool> {self.case["hostile"].as_bool()}
+        fn scene_filter_policy(&mut self,_:&Json)->Option<SceneFilterPolicy> {
+            Some(SceneFilterPolicy {relation:FilterRelation::Any,predicate:FilterPredicate::None})
+        }
+    }
+    let fixture:Json=serde_json::from_str(include_str!("../../../../../fixtures/behavior/native-filter-masks-v1.json")).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let masks=std::array::from_fn(|i|case["entity_masks"][i].as_u64().unwrap());
+        let relationships=std::array::from_fn(|i|case["relationship_masks"][i].as_u64().unwrap());
+        let expected=case["expected"].as_bool().unwrap();
+        let same=case["target"]==fixture["source"];
+        let flags=if same {fixture["source_flags"].as_u64().unwrap()} else {case["target_flags"].as_u64().unwrap()};
+        assert_eq!(matches_native_filter_masks(flags,masks,relationships,case["hostile"].as_bool().unwrap(),same),expected,"{}",case["name"]);
+        let filter=json!({"$":"STUConfigVarFilter",
+            "m_84065FD1":masks[0],"m_1E14CCA8":masks[1],"m_4EA686DB":masks[2],
+            "m_27CF71D5":relationships[0],"m_66747E7D":relationships[1],"m_89831602":relationships[2]});
+        let query=json!({"$":"STU_AC829876","m_filter":filter,"m_entity":{
+            "$":"STUConfigVarDynamic","m_identifier":2,"m_60DB8F99":false}});
+        assert_eq!(evaluate(&query,&mut Host {fixture:&fixture,case}),Ok(Value::Bool(expected)),"{}",case["name"]);
+    }
+}
+
+
+#[test]
+fn script_reference_entity_selects_the_native_reference_without_a_caller_override() {
+    struct Host { reference: Option<u32> }
+    impl Context for Host {
+        fn related_entity(&mut self, relation: EntityRelation, _: u32) -> Option<u32> {
+            assert_eq!(relation, EntityRelation::ScriptReferenceEntity);
+            self.reference
+        }
+        fn native(&mut self, config: &Json) -> Option<Value> {
+            (config["$"] == "Subject").then_some(Value::Entity(config["id"].as_u64()? as u32))
+        }
+    }
+    let fixture: Json = serde_json::from_str(include_str!(
+        "../../../../../fixtures/behavior/statescript-reference-entity-v1.json")).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let mut host = Host { reference:case["reference"].as_u64().map(|v|v as u32) };
+        let config = json!({"$":"STU_2B2E2F6D","m_7BDB02D1":1,
+            "m_81A364DE":{"$":"Subject","id":case["entity"]}});
+        let expected = case["expected"].as_u64().map(|v|Value::Entity(v as u32));
+        assert_eq!(evaluate(&config,&mut host).ok(), expected);
+    }
+}
+
+
+#[test]
+fn entity_id_selectors_keep_creator_reference_and_original_source_distinct() {
+    let case:Json=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),
+        "/../../../fixtures/behavior/projectile-native-continuation-v1.json"))).unwrap();
+    struct Entities<'a>(&'a Json);
+    impl Context for Entities<'_> {
+        fn owner(&mut self)->Value {Value::Entity(self.0["query_entity"].as_u64().unwrap() as u32)}
+        fn related_entity(&mut self,relation:EntityRelation,entity:u32)->Option<u32> {
+            assert_eq!(entity,self.0["query_entity"].as_u64().unwrap() as u32);
+            let key=match relation {
+                EntityRelation::CreatorBody=>"creator",
+                EntityRelation::ScriptReferenceEntity=>"reference",
+                EntityRelation::ScriptOriginalSourceEntity=>"original_source",
+                _=>panic!("unexpected relation"),
+            };
+            Some(self.0[key].as_u64().unwrap() as u32)
+        }
+    }
+    for (selector,key) in [(0,"creator"),(1,"reference"),(2,"original_source")] {
+        let config=json!({"$":"STU_2B2E2F6D","m_7BDB02D1":selector,"m_81A364DE":{"$":"STU_B5A0CAF0"}});
+        assert_eq!(evaluate(&config,&mut Entities(&case["input"])),
+            Ok(Value::Entity(case["input"][key].as_u64().unwrap() as u32)));
+    }
+}
+
+#[test]
+fn native_friendship_requires_a_distinct_host_relation_and_preserves_unavailable() {
+    struct Host<'a> {fixture:&'a Json,case:&'a Json}
+    impl Context for Host<'_> {
+        fn native(&mut self,config:&Json)->Option<Value> {
+            (config["$"]=="Subject").then(||Value::Entity(config["entity"].as_u64().unwrap() as u32))
+        }
+        fn entities_hostile(&mut self,source:u32,target:u32,option:bool)->Option<bool> {
+            assert_eq!((source,target,option),(self.fixture["source"].as_u64().unwrap() as u32,
+                self.fixture["target"].as_u64().unwrap() as u32,false));
+            self.case["hostile"].as_bool()
+        }
+        fn entities_friendly(&mut self,source:u32,target:u32,option:bool)->Option<bool> {
+            assert_eq!((source,target,option),(self.fixture["source"].as_u64().unwrap() as u32,
+                self.fixture["target"].as_u64().unwrap() as u32,false));
+            self.case["friendly"].as_bool()
+        }
+    }
+    let fixture:Json=serde_json::from_str(include_str!(
+        "../../../../../fixtures/behavior/native-actor-friendship-v1.json")).unwrap();
+    let query = |class|json!({"$":class,
+        "m_source":{"$":"Subject","entity":fixture["source"]},
+        "m_target":{"$":"Subject","entity":fixture["target"]},
+        "m_AFBBE9C3":{"$":"STUConfigVarBool","m_value":false}});
+    for case in fixture["cases"].as_array().unwrap() {
+        let expected=case["friendly"].as_bool().map(Value::Bool)
+            .ok_or_else(||EvalError::UnsupportedConfig("STU_53F4CA65".into()));
+        assert_eq!(evaluate(&query("STU_53F4CA65"),&mut Host {fixture:&fixture,case}),expected,"{case}");
+        assert_eq!(evaluate(&query("STU_A58C1E63"),&mut Host {fixture:&fixture,case}),
+            Ok(Value::Bool(case["hostile"].as_bool().unwrap())));
+        let mut unknown=query("STU_53F4CA65");
+        unknown["m_unknown"]=Json::Null;
+        assert_eq!(evaluate(&unknown,&mut Host {fixture:&fixture,case}),
+            Err(EvalError::UnsupportedConfig("STU_53F4CA65".into())));
+    }
+}
+
+mod participant_query;

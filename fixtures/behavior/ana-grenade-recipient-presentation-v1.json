@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "case_id": "ana-grenade-recipient-presentation.prepared.v1",
+  "target_build": 104319,
+  "scenario": "One native E projectile reaches a wounded ally and enemy; both receive the authored recipient effect. Probe healing while active and after expiry.",
+  "cast_frame": 85,
+  "during_probe_frame": 150,
+  "after_probe_frame": 360,
+  "heal_probe": 25,
+  "wound_probe": 50,
+  "ally": {
+    "graph": 2969,
+    "state": 2,
+    "effect": "0x03000000000019F5",
+    "variable": 8203,
+    "during_healing": 37.5
+  },
+  "enemy": {
+    "graph": 3186,
+    "state": 2,
+    "effect": "0x03000000000019F4",
+    "variable": 8202,
+    "during_healing": 0
+  },
+  "after_healing": 25,
+  "scope": "Headless native projectile, recipient state, acknowledged stream and healing. Original-client projectile model, purple overlay and sound remain manual acceptance."
+}

@@ -605,3 +605,32 @@ fn logical_hold_applies_death_admission_to_edges_entry_and_lock_resync() {
         check(&mut locked_hold, expected);
     }
 }
+
+
+#[test]
+fn authored_button_conditions_recheck_their_active_transition_owners_on_press() {
+    let fixture:Json=serde_json::from_str(include_str!("../../../../../../fixtures/behavior/targeted-ultimate-cycles-v1.json")).unwrap();
+    let input=&fixture["meteor"]["confirmation"];
+    for graph_index in [311,419] {
+        let graphs=Arc::new(store(vec![graph(graph_index,vec![
+            node(0,"STUStatescriptEntry",None,json!({"m_outPlug":plug(&[(1,"m_beginPlug")],&[])})),
+            node(1,"STUStatescriptStateChaseVar",Some(0),json!({
+                "m_out_Var":var(215,true),"m_destination":{"$":"STUConfigVarInt","m_value":0},
+                "m_EB0FC261":{"$":"STUConfigVarFloat","m_value":input["duration_seconds"]},
+                "m_transitionPlug":[plug(&[(2,"m_inPlug")],&[])]
+            })),
+            node(2,"STU_7DEB522D",None,json!({
+                "m_00994FF0":0,"m_87F97379":1,"m_122DF0CA":[0],
+                "m_logicalButton":{"$":"STUConfigVarLogicalButton","m_logicalButton":input["logical_button"]},
+                "m_truePlug":plug(&[(3,"m_inPlug")],&[])
+            })),
+            node(3,"STUStatescriptActionSetVar",None,json!({"m_out_Var":var(216,true),"m_value":true})),
+        ],json!([1]),json!([0]))]));
+        let mut component=Component::start(graphs,17,Variables::from([(215,Value::Float(4.))]),vec![Root::new(1,graph_index)],0,&mut EmptyWorld,MAX_INIT_WORK).unwrap();
+        component.advance_command(Command {frame:1,buttons:input["physical_buttons"].as_u64().unwrap() as u32,..Command::default()},&mut EmptyWorld).unwrap();
+        let snapshot=component.snapshot().unwrap();
+        assert!(snapshot.diagnostics.is_empty(),"{:?}",snapshot.diagnostics);
+        assert_eq!(snapshot.variables.get(&216),Some(&Value::Bool(true)),"graph{graph_index}");
+        assert!(!snapshot.instances[&1].states[&0].active,"confirmation waited for the chase timeout");
+    }
+}

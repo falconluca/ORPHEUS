@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.terminal-position.v1",
+  "target_build": 104319,
+  "evidence": "Native104319 owner prediction contract from original projectiles.py RELEASE_POS/state_record/release: physical terminal XYZ is retained for authority and diagnostics, but prediction release uses the hidden position to avoid an extra contact effect. The earlier real-XYZ wire expectation was superseded by native-consumer evidence and a preserved failing visual-release regression.",
+  "input": {
+    "shot_frame": 1000,
+    "contact_tick": 1007,
+    "point": [
+      53.207828521728516,
+      0.9999988079071045,
+      42.34746170043945
+    ]
+  },
+  "expectations": [
+    "Capture authoritative physical end point before room flight retirement.",
+    "Keep physical terminal XYZ on the original and later-confirmed delivery metadata.",
+    "Every predicted alias release uses the hidden sentinel while retaining the delayed impact count.",
+    "Reliable release retries keep exactly the same immutable fields and bytes.",
+    "Duplicate completion cannot overwrite the first physical end.",
+    "No airborne zero-velocity position state is introduced.",
+    "Absorption/cancellation does not manufacture an impact or explosion.",
+    "Invalid nonfinite point is discarded; an actual impact still uses the native hidden-position release."
+  ],
+  "original_client_acceptance": false,
+  "expected": {
+    "predicted_release_position": [
+      0.0,
+      -1000.0,
+      0.0
+    ],
+    "impact_count": 1
+  }
+}

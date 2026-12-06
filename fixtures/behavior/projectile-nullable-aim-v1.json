@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.nullable-aim.v1",
+  "target_build": 104319,
+  "evidence": "Native104319 D87AF0 m_aimID profile builder calls F65260 with default0; NulltagFF returns0. Real Blizzard input previously consumed100charge with no physical flight; post-fix native0946 lands, rises and causes damage.",
+  "expected": {
+    "missing_or_literal_null_config": "use current command direction",
+    "resolved_null_from_any_expression": "native default aim channel0; current command direction",
+    "explicit_0_to_3": "preserve current channel behavior",
+    "unsupported_non_null": "reject outside the implemented posed-aim domain"
+  },
+  "constraint": "No hero, graph/node or controller-provider gate. No global DB742 provider or DoomC51 changes. Legacy RED is retained; changed fixture now strictly requires the native default-channel projectile."
+}

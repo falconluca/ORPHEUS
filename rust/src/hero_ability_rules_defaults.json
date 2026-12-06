@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "ice_wall": {
+    "entity": "0x0400000000000932",
+    "pillar_health": 400.0
+  },
+  "junkrat_trap": {
+    "entities": [
+      "0x0400000000000385",
+      "0x04000000000011A9"
+    ],
+    "trigger_radius": 1.25,
+    "trigger_height": 1.8,
+    "damage": 80.0,
+    "root_ticks": 186
+  },
+  "junkrat_mine": {
+    "entity": "0x040000000000103A",
+    "blast_radius": 4.5,
+    "max_damage": 120.0,
+    "min_damage_ratio": 0.25,
+    "self_horizontal_impulse": 7.0,
+    "self_vertical_impulse": 12.5,
+    "enemy_horizontal_impulse": 10.5,
+    "enemy_vertical_impulse": 8.5
+  },
+  "beam_scaling": {
+    "max_base_tick_damage": 16.0,
+    "symmetra_body": "0x04000000000026F0",
+    "symmetra_charge_per_tick": 0.013,
+    "symmetra_max_charge": 2.0,
+    "echo_body": "0x0400000000002593",
+    "echo_execute_hp_ratio": 0.5,
+    "echo_execute_multiplier": 4.0
+  },
+  "roadhog_hook": {
+    "body": "0x040000000000028F",
+    "min_distance": 3.8,
+    "max_distance": 22.0,
+    "pull_stop_distance": 3.5,
+    "pull_ticks": 62
+  },
+  "genji_dash_reset": {
+    "body": "0x0400000000000225"
+  },
+  "echo_duplicate": {
+    "duration_ticks": 930
+  },
+  "dva_mech": {
+    "meka_body": "0x0400000000000407",
+    "pilot_body": "0x040000000000040A",
+    "pilot_resume_flag": [618, 6868],
+    "self_destruct_min_speed": 3.5,
+    "self_destruct_fuse_ticks": 186,
+    "call_mech_crush_damage": 250.0,
+    "call_mech_crush_radius": 3.0
+  },
+  "postures": {
+    "bastion_body": "0x04000000000001FD",
+    "bastion_sentry_max_speed": 0.05,
+    "wrecking_ball_body": "0x040000000000200B",
+    "wrecking_ball_roll_min_speed": 8.5,
+    "wrecking_ball_roll_max_height": 2.05,
+    "wrecking_ball_roll_min_radius": 0.68
+  },
+  "sombra_hack": {
+    "effect": "0x04A0000000000286",
+    "interrupt_ticks": 12,
+    "health_pack_range": 15.0,
+    "health_pack_duration_ticks": 2790
+  },
+  "heal_aura_effects": [
+    "0x04A0000000000019",
+    "0x04A0000000000123",
+    "0x04A00000000001B9",
+    "0x04A0000000000302"
+  ],
+  "projectile_status_effects": [
+    {
+      "effect": "0x04A0000000000079",
+      "kind": "stun",
+      "wrapper_graph": 552,
+      "fallback_secs": 0.8
+    },
+    {
+      "effect": "0x04A000000000030E",
+      "kind": "stun",
+      "wrapper_graph": 5764,
+      "fallback_secs": 0.8
+    },
+    {
+      "effect": "0x04A000000000026F",
+      "kind": "sleep",
+      "wrapper_graph": 3038,
+      "fallback_secs": 5.0
+    },
+    {
+      "effect": "0x04A0000000000169",
+      "kind": "chill_freeze",
+      "wrapper_graph": 1511,
+      "stacks": 20,
+      "fallback_secs": 1.5
+    },
+    {
+      "effect": "0x04A0000000000267",
+      "kind": "heal_modifier",
+      "duration_secs": 4.0
+    },
+    {
+      "effect": "0x04A00000000002C8",
+      "kind": "hot",
+      "duration_secs": 2.0,
+      "total_heal": 35.0
+    }
+  ]
+}

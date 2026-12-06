@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "case_id": "support-status-hostility.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "target_build": 104319,
+  "scenario": "Recipient scripts choose friendly healing boost or hostile heal prevention from the applying actor, including room snapshots in free-for-all.",
+  "cases": [
+    {
+      "name": "opposing teams",
+      "recipient_team": 1,
+      "source_team": 0,
+      "free_for_all": false,
+      "hostile": true
+    },
+    {
+      "name": "allied teams",
+      "recipient_team": 1,
+      "source_team": 1,
+      "free_for_all": false,
+      "hostile": false
+    },
+    {
+      "name": "free for all actors",
+      "recipient_team": 1,
+      "source_team": 1,
+      "free_for_all": true,
+      "hostile": true
+    }
+  ],
+  "expected": {
+    "self": false,
+    "unbound": false,
+    "unknown": "unavailable",
+    "foreign_site": "unavailable"
+  },
+  "scope": "Shared host relationship contract. Actual recipient effect visuals require original-client acceptance."
+}

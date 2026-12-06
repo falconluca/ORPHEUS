@@ -44,10 +44,6 @@ pub struct Poses {
 }
 
 impl Poses {
-    pub(crate) fn newest(&self) -> Command {
-        self.newest
-    }
-
     pub(crate) fn next_frame(&self) -> Option<u32> {
         let behind = self.offsets.len().checked_sub(1)? as u32;
         Some(self.newest.frame.wrapping_sub(behind))
@@ -100,7 +96,10 @@ pub struct MotionInput {
 
 impl MotionInput {
     pub(crate) fn with_modifiers(mut self, modifiers: &ActiveModifiers) -> Self {
-        (self.right, self.forward) = modifiers.throttles(self.right, self.forward);
+        let angle = f64::from(self.yaw) * TURN;
+        let facing = [angle.sin() as f32, angle.cos() as f32];
+        (self.right, self.forward) =
+            modifiers.throttles_with_facing(self.right, self.forward, facing);
         self
     }
 }

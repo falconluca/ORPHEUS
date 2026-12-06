@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "case_id": "lobby-ambient-chat-v1",
+  "source": {"basis": "Synthetic lobby clock and transitions between an empty and an occupied General channel."},
+  "evidence": "rust-headless-synthetic",
+  "input": {
+    "ticks": [
+      {"seconds": 0, "audience": false},
+      {"seconds": 600, "audience": false},
+      {"seconds": 600, "audience": true},
+      {"seconds": 624, "audience": true},
+      {"seconds": 640, "audience": true},
+      {"seconds": 640, "audience": true},
+      {"seconds": 654, "audience": true},
+      {"seconds": 665, "audience": true},
+      {"seconds": 814, "audience": true},
+      {"seconds": 905, "audience": true},
+      {"seconds": 906, "audience": false},
+      {"seconds": 907, "audience": true},
+      {"seconds": 1055, "audience": true},
+      {"seconds": 1146, "audience": false},
+      {"seconds": 1200, "audience": true},
+      {"seconds": 1224, "audience": true},
+      {"seconds": 1240, "audience": true},
+      {"seconds": 5000, "audience": true},
+      {"seconds": 5000, "audience": true},
+      {"seconds": 5149, "audience": true},
+      {"seconds": 5240, "audience": true}
+    ]
+  },
+  "expected": {
+    "posts": [
+      {"seconds": 640, "exchange_offset": 0, "line": 0},
+      {"seconds": 665, "exchange_offset": 0, "line": 1},
+      {"seconds": 905, "exchange_offset": 1, "line": 0},
+      {"seconds": 1240, "exchange_offset": 2, "line": 0},
+      {"seconds": 5000, "exchange_offset": 2, "line": 1},
+      {"seconds": 5240, "exchange_offset": 3, "line": 0}
+    ]
+  }
+}

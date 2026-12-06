@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "case_id": "practice.translocator-recall-matrix.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic-prepared-runtime",
+    "client_acceptance": false,
+    "base_contract": "practice-translocator-v1.json",
+    "description": "Recall across floor and elevated spawn table; input arm retry, held E and lost first owner correction. Record immediate poses and ACKs, not only settled planar position."
+  },
+  "cases": [
+    {
+      "name": "stock_elevated_table",
+      "input": {}
+    },
+    {
+      "name": "floor_forward",
+      "input": {
+        "surface": "floor"
+      }
+    },
+    {
+      "name": "floor_downward",
+      "input": {
+        "surface": "floor",
+        "pitch": 8192
+      }
+    },
+    {
+      "name": "early_press_then_retry",
+      "input": {
+        "extra_press_frames": [
+          90
+        ]
+      }
+    },
+    {
+      "name": "held_recall",
+      "input": {
+        "hold_recall_frames": 20
+      }
+    },
+    {
+      "name": "lost_first_correction",
+      "input": {
+        "lose_first_correction": true
+      }
+    },
+    {
+      "name": "farther_owner",
+      "input": {
+        "surface": "floor",
+        "relocate_before_recall": true
+      }
+    },
+    {
+      "name": "moving_recall",
+      "input": {
+        "surface": "floor",
+        "moving_recall": true
+      }
+    },
+    {
+      "name": "commands_four_frames_late",
+      "input": {
+        "command_lag_frames": 4
+      }
+    },
+    {
+      "name": "commands_ten_frames_late",
+      "input": {
+        "command_lag_frames": 10
+      }
+    },
+    {
+      "name": "two_complete_cycles",
+      "input": {
+        "extra_throw_frames": [
+          800
+        ],
+        "extra_recall_frames": [
+          1000
+        ],
+        "end_frame": 1090
+      }
+    }
+  ]
+}

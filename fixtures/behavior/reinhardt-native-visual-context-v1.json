@@ -1,0 +1,37 @@
+{
+  "target_build": 104319,
+  "scope": "native first-person barrier inputs and lifecycle; no rendered acceptance",
+  "holds": [
+    [
+      85,
+      155
+    ],
+    [
+      200,
+      240
+    ]
+  ],
+  "end_frame": 270,
+  "expected_lifetimes": 2,
+  "authored_context": {
+    "barrier_definition": 282,
+    "root_graph": 9652,
+    "owner_started_graph": 150,
+    "local_hide": {
+      "entry_pos": 23,
+      "condition_pos": 27,
+      "wait_pos": 25,
+      "hide_pos": 24,
+      "duration_seconds": 0.0875
+    },
+    "healthy": {
+      "current": 1600,
+      "maximum": 1600
+    },
+    "movement_parent_bone": 140
+  },
+  "required_manual_acceptance": [
+    "Barrier visible from the original owner viewpoint on each cast, including after87.5ms.",
+    "Barrier visible to a second original-client observer; model/material changes and health degradation correct."
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "evidence": "synthetic-rust",
+  "scenario": "Confirm an authored ground-placement ultimate, apply its recipient script to hostile bodies, lift and suspend them, return them to the ground with damage and release caster weapon controls.",
+  "input": {
+    "ultimate_button": 32,
+    "confirm_button": 1,
+    "pitch": 5500,
+    "cast_frame": 85,
+    "confirm_frame": 150,
+    "weapon_frame": 500
+  },
+  "expected": {
+    "min_lift_metres": 2.0,
+    "landed_tolerance_metres": 0.5,
+    "lift_damage": 50.0,
+    "slam_max_health_fraction": 0.5,
+    "same_team_unchanged": true,
+    "weapon_damage_after_recovery_min": 1.0
+  },
+  "acceptance": "Headless assertions cover authored script execution, recipient displacement, damage and control release. Rendering, targeting preview, voice and animation require original-client acceptance."
+}

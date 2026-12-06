@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "case_id": "animation-elapsed-time-v1",
+  "build": 104319,
+  "scenario": "Project a synthetic looping animation to owner and observer at creation, late synchronization, reactivation, counter wrap and inactive removal. Decode the native optional elapsed-time field independently.",
+  "input": {
+    "entity": 2684354852,
+    "graph": 4660,
+    "state": 0,
+    "alias": "0x0C80000000001234"
+  },
+  "cases": [
+    {
+      "activation": 1,
+      "start_ms": 1000,
+      "now_ms": 1000,
+      "active": true,
+      "expected_counter": 1,
+      "expected_elapsed": 0
+    },
+    {
+      "activation": 1,
+      "start_ms": 1000,
+      "now_ms": 1125,
+      "active": true,
+      "expected_counter": 1,
+      "expected_elapsed": 125
+    },
+    {
+      "activation": 2,
+      "start_ms": 2000,
+      "now_ms": 2000,
+      "active": true,
+      "expected_counter": 2,
+      "expected_elapsed": 0
+    },
+    {
+      "activation": 9,
+      "start_ms": 2500,
+      "now_ms": 2730,
+      "active": true,
+      "expected_counter": 1,
+      "expected_elapsed": 230
+    },
+    {
+      "activation": 10,
+      "start_ms": 3000,
+      "now_ms": 2999,
+      "active": true,
+      "expected_counter": 2,
+      "expected_elapsed": 0
+    },
+    {
+      "activation": 10,
+      "start_ms": 1,
+      "now_ms": 4294967350,
+      "active": true,
+      "expected_counter": 2,
+      "expected_elapsed": 4294967295
+    },
+    {
+      "activation": 10,
+      "start_ms": 3000,
+      "now_ms": 3500,
+      "active": false
+    }
+  ],
+  "codec": {
+    "classes": {
+      "12340007": {
+        "name": "STUStatescriptStateAnim",
+        "codec": "anim",
+        "stec": false,
+        "status": "VERIFIED",
+        "layout": [
+          {
+            "op": "link",
+            "f": "link"
+          },
+          {
+            "op": "bits",
+            "n": 3,
+            "f": "counter"
+          },
+          {
+            "op": "bits",
+            "n": 1,
+            "f": "has_time"
+          },
+          {
+            "op": "if",
+            "c": "has_time",
+            "then": [
+              {
+                "op": "bits",
+                "n": 1,
+                "f": "time_set"
+              },
+              {
+                "op": "if",
+                "c": "time_set",
+                "then": [
+                  {
+                    "op": "var_b",
+                    "f": "time"
+                  }
+                ],
+                "else": []
+              }
+            ],
+            "else": []
+          }
+        ]
+      }
+    }
+  },
+  "evidence": {
+    "reader_rva": "CBD370",
+    "writer_rva": "CBEDA0",
+    "playback_rva": "CC5810",
+    "units": "milliseconds",
+    "client_acceptance": "pending; validates elapsed-time synchronization, not rendered gestures"
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-authored-owner-v1",
+  "build": 104319,
+  "scenario": "Carry explicitly authored ownership independently of the actor that created the pet. F76 returns raw component72; only0AC resolves a controller to its current body.",
+  "evidence": {
+    "authored": "104319 graphs232:30,26A:7/15,095:51,622:133/136/139/142/145,EE3:8 selectF726(Self) inD749D7D8.",
+    "native": "F76C486C CE2CF0/D1BEE0 reads raw component72.",
+    "inference": "WritingD749D7D8 to72 is inferred from those authored controller selectors and the existing working D.Va mech owner path; the client has no server Create consumer.",
+    "client_acceptance": "pending manual render/audio checks",
+    "native_primary_possessor": "CD1940\u2192DA7F10 resolves component44 directly or primary-possessor map;18262E0 returns its owning EntityID. The new creation API leaves the general legacy DB742 provider unchanged, including excluded C51."
+  },
+  "input": {
+    "creator": 2684354817,
+    "controller": 2684354816,
+    "foreign": 2684355072,
+    "definition": "0x0400000000007101",
+    "cases": [
+      {
+        "name": "authored-controller",
+        "config": "controller",
+        "value": "controller",
+        "spawn": true,
+        "owner": 2684354816
+      },
+      {
+        "name": "creation-primary-controller",
+        "config": "primary",
+        "value": "controller",
+        "spawn": true,
+        "owner": 2684354816
+      },
+      {
+        "name": "creation-first-primary-config",
+        "config": "primary-wrapped",
+        "value": "controller",
+        "spawn": true,
+        "owner": 2684354816
+      },
+      {
+        "name": "unavailable-primary-provider",
+        "config": "primary",
+        "value": "controller",
+        "primary_unavailable": true,
+        "spawn": false,
+        "owner": null
+      },
+      {
+        "name": "captured-foreign-entity",
+        "config": "variable",
+        "value": "foreign",
+        "spawn": true,
+        "owner": 2684355072
+      },
+      {
+        "name": "first-array-entity",
+        "config": "variable",
+        "value": "array",
+        "spawn": true,
+        "owner": 2684355072
+      },
+      {
+        "name": "explicit-zero",
+        "config": "variable",
+        "value": "zero",
+        "spawn": true,
+        "owner": 0
+      },
+      {
+        "name": "legacy-null",
+        "config": "absent",
+        "value": "foreign",
+        "spawn": true,
+        "owner": null
+      },
+      {
+        "name": "wrong-scalar-type",
+        "config": "variable",
+        "value": "integer",
+        "spawn": false,
+        "owner": null
+      },
+      {
+        "name": "invalid-sentinel",
+        "config": "variable",
+        "value": "invalid",
+        "spawn": false,
+        "owner": null
+      }
+    ]
+  },
+  "room_cases": [
+    {
+      "name": "controller",
+      "authored_owner": 2684354816,
+      "raw_owner": 2684354816,
+      "owned_body": 2684354817
+    },
+    {
+      "name": "explicit-zero",
+      "authored_owner": 0,
+      "raw_owner": 0,
+      "owned_body": 0
+    },
+    {
+      "name": "legacy-default-body",
+      "authored_owner": null,
+      "raw_owner": 2684354817,
+      "owned_body": null
+    }
+  ]
+}

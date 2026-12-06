@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "case_id": "workshop-ultimate-charge.synthetic.v1",
+  "target_build": 104319,
+  "evidence": "synthetic-rust",
+  "cases": [
+    {"cap": 240, "percent": 25, "points": 30, "after_set": 60, "after_add": 90, "final_percent": 37.5},
+    {"cap": 80.5, "percent": 50, "points": 100, "after_set": 40.25, "after_add": 80.5, "final_percent": 100},
+    {"cap": 200, "percent": 125, "points": -250, "after_set": 200, "after_add": 0, "final_percent": 0}
+  ],
+  "listener": [
+    {
+      "pos": 0, "uid": 0, "rid": 0, "remote": -1, "state": null,
+      "class": "STUStatescriptEntryGameMessage", "client_only": false, "server_only": true,
+      "fields": {
+        "m_gameMessage": {"$": "STUConfigVarGameMessage", "m_gameMessage": "0x0240000000000148"},
+        "m_outPlug": {"$": "Plug", "links": [[1, "m_inPlug"]]}
+      }
+    },
+    {
+      "pos": 1, "uid": 1, "rid": 1, "remote": -1, "state": null,
+      "class": "STUStatescriptActionSetVar", "client_only": false, "server_only": true,
+      "fields": {
+        "m_ADEB6E05": 1,
+        "m_out_Var": {"$": "STUConfigVarDynamic", "m_60DB8F99": 1, "m_identifier": 7101},
+        "m_value": {"$": "STUConfigVarBool", "m_value": true}
+      }
+    }
+  ]
+}

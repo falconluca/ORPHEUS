@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "case_id": "native-actor-friendship.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "target_build": 104319,
+  "native_provenance": {
+    "class": "STU_53F4CA65",
+    "evaluator_rva": "0xCEAD90",
+    "helper_rva": "0xC1C0E0",
+    "ordinary_inversion_rva": "0xC1C2DE",
+    "rule": "For ordinary actors the native friendly helper negates the hostile helper result. The host must separately admit this relationship; unknown or unsupported special categories are unavailable."
+  },
+  "source": 2684355073,
+  "target": 3221229568,
+  "cases": [
+    {
+      "name": "ordinary allies",
+      "hostile": false,
+      "friendly": true
+    },
+    {
+      "name": "ordinary opponents",
+      "hostile": true,
+      "friendly": false
+    },
+    {
+      "name": "unsupported relationship",
+      "hostile": true,
+      "friendly": null
+    }
+  ],
+  "scope": "Friendly queries have a distinct host API. No assumption that synthesized room filter flags expose native component25 category bit28."
+}

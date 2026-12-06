@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.termination-native-lifetime.v1",
+  "target_build": 104319,
+  "scope": "Synthetic contact/expiry lifecycle. The native alias remains while its already-notified authored script owns cleanup; no hero-specific lifetime is inferred.",
+  "terminal_cases": [
+    "impact",
+    "expiry"
+  ],
+  "counter": 777,
+  "retire_wait_seconds": 0.128,
+  "contract": [
+    "Physical contact or expiry queues PROJECTILE_TERMINATED once for an admitted listener.",
+    "The flight stops at that contact and its native alias remains bound while the authored controller actor survives.",
+    "A distinct contact/expiry impact actor is created exactly once before the native alias waits for authored retirement.",
+    "Repeated contact completion cannot restart the authored continuation or enqueue another termination notification.",
+    "The authored retire action releases the native flight; projectiles with no listener retain their existing immediate contact cleanup."
+  ],
+  "bundle": {
+    "version": 1,
+    "missing": [],
+    "bodies": {},
+    "graphs": [
+      {
+        "index": 1,
+        "items": 6,
+        "states": [
+          2
+        ],
+        "entries": [
+          0,
+          4
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 3,
+          "m_statesBitCount": 1,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntryGameMessage",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_gameMessage": {
+                "$": "STUConfigVarGameMessage",
+                "m_gameMessage": "0x024000000000059D"
+              },
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_inPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 777,
+                "m_60DB8F99": 0
+              },
+              "m_value": {
+                "$": "STU_919FD47C",
+                "m_configVars": null,
+                "m_expression": {
+                  "m_D99EF254": [
+                    1
+                  ],
+                  "m_dynamicVars": [
+                    {
+                      "$": "STUConfigVarDynamic",
+                      "m_identifier": 777,
+                      "m_60DB8F99": 0
+                    }
+                  ],
+                  "m_opcodes": [
+                    8,
+                    0,
+                    6,
+                    0,
+                    23,
+                    0
+                  ],
+                  "$": "STUConfigVarExpressionData"
+                }
+              },
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    2,
+                    "m_beginPlug"
+                  ]
+                ]
+              },
+              "m_ADEB6E05": 1,
+              "m_2BBEEAB8": 0
+            }
+          },
+          {
+            "pos": 2,
+            "class": "STUStatescriptStateWait",
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_timeout": 0.128,
+              "m_onFinishedPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    3,
+                    "m_inPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 3,
+            "class": "STU_523EE38D",
+            "uid": 3,
+            "rid": 3,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_entity": {
+                "$": "STU_B5A0CAF0"
+              },
+              "m_ADEB6E05": 1,
+              "m_2BBEEAB8": 0
+            }
+          },
+          {
+            "pos": 4,
+            "class": "STUStatescriptEntry",
+            "uid": 4,
+            "rid": 4,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    5,
+                    "m_inPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 5,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 5,
+            "rid": 5,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 777,
+                "m_60DB8F99": 0
+              },
+              "m_value": 0,
+              "m_ADEB6E05": 1,
+              "m_2BBEEAB8": 0
+            }
+          }
+        ]
+      }
+    ],
+    "persistent_projectiles": {
+      "0x040000000000072C": {
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0
+          }
+        ],
+        "graph_refs": [
+          1
+        ],
+        "components": [
+          "STUStatescriptComponent",
+          "STUProjectileVisualComponent"
+        ]
+      },
+      "0x0400000000007104": {
+        "graphs": [],
+        "graph_refs": [],
+        "components": [
+          "STUModelComponent"
+        ]
+      }
+    }
+  },
+  "impact_spawn_definition": "0x0400000000007104"
+}

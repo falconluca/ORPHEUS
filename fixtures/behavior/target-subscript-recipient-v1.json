@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.target-subscript-recipient.v1",
+  "target_build": 104319,
+  "scope": "Synthetic portable state placement and recipient lifetime. Client rendering is manual.",
+  "input": {
+    "placements": [
+      {
+        "graph": 42101,
+        "node_base": 0,
+        "child": 42102
+      },
+      {
+        "graph": 42111,
+        "node_base": 7,
+        "child": 42112
+      }
+    ],
+    "entity": 4001,
+    "targets": [
+      4002,
+      4003
+    ],
+    "replacement_targets": [
+      4003,
+      4004
+    ],
+    "target_variable": 901,
+    "end_topic": "0x0240000000007061"
+  },
+  "expected": {
+    "typed_graph_asset_prefix": "0x0580",
+    "caster_has_no_local_child": true,
+    "retargeted_each_frame": true,
+    "empty_targets_on_end": true
+  }
+}

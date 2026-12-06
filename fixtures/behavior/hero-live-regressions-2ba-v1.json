@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "case_id": "hero.live-regressions.2ba.v1",
+  "target_build": 104319,
+  "server_base": "2ba223fc04",
+  "evidence": "User original-client reports; contains no raw captures or game assets.",
+  "acceptance_rules": [
+    "ACK, no VM diagnostic and command smoke replay establish transport/stability only.",
+    "Production integration starts with decoded game inputs and authored cast, not manual effect injection or direct function calls.",
+    "Require measured mechanics and native consumer inputs with no-cast and invalid-target controls.",
+    "Cover repeat/release/expiry/hero swap/loss and realistic room/command clocks when relevant.",
+    "Preserve first RED and assertions; document incorrect harness prerequisites separately.",
+    "Original-client rendering/audio acceptance remains open until observed.",
+    "Doomfist ultimate is excluded from changes."
+  ],
+  "cases": [
+    {
+      "id": "genji-climb",
+      "hero": "Genji",
+      "expected": "Wall contact and climb input publish native animation outputs.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "genji-deflect",
+      "hero": "Genji",
+      "expected": "Reflected flight follows aim, hits a different target, respects walls and credits Genji.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "rein-barrier",
+      "hero": "Reinhardt",
+      "expected": "Barrier has authored attachment/model and intercepts damage.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "rein-shield-walk",
+      "hero": "Reinhardt",
+      "expected": "Shield walking speed agrees with published locomotion inputs.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "zen-markers",
+      "hero": "Zenyatta",
+      "expected": "All actors receive native eligibility checks before/after transfers, charged fire and hero swap.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "mei-wall",
+      "hero": "Mei",
+      "expected": "Pillar pose/rise track rises from ground placement and then expires.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "mei-cryo",
+      "hero": "Mei",
+      "expected": "Cryo shell encloses caster at current position while healing.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "mei-blizzard",
+      "hero": "Mei",
+      "expected": "Actual ultimate follows collision profile, lands and applies effects.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "junkrat-tire",
+      "hero": "Junkrat",
+      "expected": "Actual input cast supplies Tire model, motion, motor/explosion cues and killer attribution.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "orisa-barrier",
+      "hero": "Orisa",
+      "expected": "Actual cast launches correct entity and creates barrier at contact.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "orisa-supercharger",
+      "hero": "Orisa",
+      "expected": "Flying entity and landed device poses agree; nearby allies gain damage.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "baptiste-matrix",
+      "hero": "Baptiste",
+      "expected": "Actual Q/confirmation/weapon inputs amplify health changes against a no-cast control.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "brig-marker",
+      "hero": "Brigitte",
+      "expected": "Target acquisition requires eligible allied actor; stock charge HUD is separate.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    },
+    {
+      "id": "sombra-flight",
+      "hero": "Sombra",
+      "expected": "Translocator native flight retains motion until contact; two recalls still work.",
+      "original_client": "failed-user-report",
+      "headless_regression": "pending"
+    }
+  ]
+}

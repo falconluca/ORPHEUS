@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "case_id": "static-tracker-profile-v1",
+  "input": {
+    "profile": "0x06900000000000AA",
+    "static_flags": ["m_13F177D2", "m_B97596D2"],
+    "category_flags": ["m_breakable", "m_34858FD7"]
+  },
+  "expected": {
+    "explicit_category": 384,
+    "category_omitted": 1056
+  }
+}

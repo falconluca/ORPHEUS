@@ -85,3 +85,23 @@ secrets.json
 /data/resource_keys_174.json
 Thumbs.db
 desktop.ini
+
+# Source-export safeguards
+**/obj/
+/launcher/bin/
+/scripts/tools/**/bin/
+**/*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.lnk
+*.owinput
+*.col
+*.rays.col
+/map-scripts/
+/asset-dumps/
+/orpheus-runtime-*/
+/orpheus-rust-runtime-*/
+/data/*
+!/data/README.md
+/ORPHEUS-main/data/
+/ORPHEUS-main/target/

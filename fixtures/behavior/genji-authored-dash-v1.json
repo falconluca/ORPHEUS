@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "case_id": "genji.authored-dash-distance-and-stop.v1",
+  "target_build": 104319,
+  "scope": "Synthetic control inputs replayed against authored104319 movement. Native visuals remain manual.",
+  "input": {
+    "cast_frame": 85,
+    "end_frame": 220,
+    "airborne_lift_metres": 2.5,
+    "cases": [
+      "ground",
+      "airborne"
+    ],
+    "external_velocity": [
+      3.0,
+      4.0,
+      5.0
+    ]
+  },
+  "authored": {
+    "graph": 475,
+    "move_node": 4,
+    "range_stack_node": 64,
+    "range_metres": 15.0,
+    "speed_metres_per_second": 50.0,
+    "range_variable": 1648,
+    "target_variable": 8041
+  },
+  "expected": {
+    "minimum_active_ticks": 10,
+    "target_range_tolerance_metres": 0.15,
+    "maximum_planar_range_metres": 15.5,
+    "maximum_post_dash_planar_drift_metres": 0.5,
+    "post_dash_control_released": true,
+    "external_velocity_survives_drive_withdrawal": true
+  }
+}

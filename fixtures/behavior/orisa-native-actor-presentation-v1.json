@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "case_id": "orisa-native-actor-presentation.prepared104319.v1",
+  "target_build": 104319,
+  "evidence": "prepared-production-input-and-independent-native-receiver",
+  "contract": [
+    "Creating a placed actor at the correct XYZ is insufficient when its authored native StateScript presentation is not delivered.",
+    "The original projectile and landed actor keep separate native identities.",
+    "Require at least one received script chunk and an acknowledged native graph for each placed actor; an empty capture is a failure.",
+    "These checks do not claim original-client rendering acceptance."
+  ],
+  "prepared_104319": [
+    {
+      "slot": "ultimate",
+      "report_index": 0,
+      "definition": 5966,
+      "root_graph": 3328,
+      "minimum_received_chunks": 1,
+      "minimum_acknowledged_samples": 1
+    },
+    {
+      "slot": "barrier",
+      "report_index": 3,
+      "definition": 5281,
+      "root_graph": 3032,
+      "minimum_received_chunks": 1,
+      "minimum_acknowledged_samples": 1
+    }
+  ]
+}

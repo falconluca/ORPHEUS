@@ -26,6 +26,8 @@ const SETTINGS_BLOCKS: [(u32, &str); 4] = [
     (22203, "+0x120"),
 ];
 const SETTINGS_VALUES_MSG: u32 = 22204;
+const UX_STATE_MSG: u32 = 22207;
+const UX_STATES_REPLY: u32 = 20812;
 
 const ACCOUNT_FEATURES: [u64; 8] = [
     0x0d80_0000_0000_55ed,
@@ -292,6 +294,44 @@ impl SettingsRequest {
     }
 }
 
+/// Incoming SOCIAL_OUT UX state update (22207), e.g. dismissing the new-player
+/// tutorial / Practice Range prompt ("don't ask again").
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UxStateRequest {
+    pub index: u8,
+    pub value: i32,
+}
+
+impl UxStateRequest {
+    pub fn read((crc, id, fields): &LobbyMessage) -> Option<Self> {
+        if (*crc, *id) != (SOCIAL_OUT, UX_STATE_MSG) {
+            return None;
+        }
+        let index = match fields.get(&0x78)? {
+            Unsigned(v) => u8::try_from(*v).ok()?,
+            Signed(v) => u8::try_from(*v).ok()?,
+            _ => return None,
+        };
+        let value = match fields.get(&0x7c)? {
+            Signed(v) => i32::try_from(*v).ok()?,
+            Unsigned(v) => i32::try_from(*v).ok()?,
+            _ => return None,
+        };
+        Some(Self { index, value })
+    }
+
+    pub fn apply(&self, account: &Account) -> io::Result<LobbyMessage> {
+        let updated = account.edit_profile(|profile| {
+            profile
+                .ux_states
+                .insert(self.index.to_string(), serde_json::json!(self.value));
+            Ok(Some(ux_states(profile)?))
+        })?;
+        let fields = updated.ok_or_else(|| invalid("missing UX state reply"))?;
+        Ok((LOBBY, UX_STATES_REPLY, fields))
+    }
+}
+
 pub fn features() -> Fields {
     let features = ACCOUNT_FEATURES
         .into_iter()
@@ -399,6 +439,32 @@ mod tests {
                 Struct(Fields::from([(0, Signed(-3)), (4, Unsigned(10))])),
             ]
         );
+    }
+
+    #[test]
+    fn ux_state_request_persists_tutorial_dismissal_and_returns_updated_ux_states() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            crate::accounts::Accounts::new(dir.path(), dir.path().join("template.json")).unwrap();
+        let account = store.get("Tester").unwrap();
+        let message = (
+            SOCIAL_OUT,
+            UX_STATE_MSG,
+            Fields::from([(0x78, Unsigned(0)), (0x7c, Signed(1))]),
+        );
+        let request = UxStateRequest::read(&message).unwrap();
+        assert_eq!(request, UxStateRequest { index: 0, value: 1 });
+        let (crc, id, reply) = request.apply(&account).unwrap();
+        assert_eq!((crc, id), (LOBBY, UX_STATES_REPLY));
+        let Value::Array(values) = &reply[&0x78] else {
+            panic!("missing UX array")
+        };
+        assert!(values.contains(&Struct(Fields::from([(0, Unsigned(1)), (4, Unsigned(0))]))));
+        let reloaded = crate::accounts::Accounts::new(dir.path(), dir.path().join("template.json"))
+            .unwrap()
+            .get("Tester")
+            .unwrap();
+        assert_eq!(reloaded.profile().ux_states.get("0"), Some(&json!(1)));
     }
 
     #[test]

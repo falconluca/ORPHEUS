@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "case_id": "rip-tire-control-cycle-v1",
+  "build": 104319,
+  "scenario": "Cast RIP-Tire, drive and turn, detonate near a hostile bot, and regain Junkrat controls while retaining his original vulnerable body.",
+  "input": {
+    "ultimate_frame": 85,
+    "forward_frames": [
+      140,
+      240
+    ],
+    "turn_frame": 185,
+    "detonate_frame": 260,
+    "primary_after_return_frame": 380,
+    "primary_projectile_definition": 901,
+    "primary_weapon_graph": 555,
+    "schedules": [
+      {
+        "lead": 0,
+        "burst": 1
+      },
+      {
+        "lead": 3,
+        "burst": 2
+      },
+      {
+        "lead": 16,
+        "burst": 2
+      }
+    ]
+  },
+  "expected": {
+    "original_body_retained": true,
+    "temporary_tire_possession": true,
+    "movement_m": 3,
+    "detonation_damage": true,
+    "return_possession": true,
+    "primary_after_return": "received grenade creation plus primary ammunition spent",
+    "observer_pose_clock": "packet room frame, even while commands run ahead",
+    "owner_pose_clock": "H1 initial/correction CMFD follows processed command frames",
+    "detonation_loadout": 833165931063541963,
+    "detonation_elimination": "living hostile target dies from authored detonation before the post-return primary; received JAM25005 names original Junkrat body and ultimate loadout, without assist",
+    "killfeed_death": "target native Died handler and acknowledged observer pulse retain identical killer and loadout; encrypted target health reaches zero"
+  },
+  "acceptance": "Headless authoring regression; original-client control, camera, wall climbing and presentation require manual acceptance."
+}

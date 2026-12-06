@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.predicted-release-visual.v1",
+  "target_build": 104319,
+  "evidence": {
+    "native_reader": "projectile state XYZ(+16), impact counter(+256); pinned104319 reader chain documented in original projectiles.py",
+    "reference": "ORPHEUS-main/src/ow174/game/projectiles.py release/state_record/RELEASE_POS: the native prediction owns impact position; a server count above the local count plays another effect at supplied XYZ.",
+    "scope": "Predicted owner copies only. Physical impact facts and remote server-created copies are separate."
+  },
+  "input": {
+    "frame": 12345,
+    "physical_point": [
+      53.207828521728516,
+      0.9999988079071045,
+      42.34746170043945
+    ],
+    "aliases": [
+      2685404317,
+      2685404318
+    ]
+  },
+  "expected": {
+    "suppressed_extra_effect_position": [
+      0.0,
+      -1000.0,
+      0.0
+    ],
+    "impact_count": 1,
+    "bits": 169,
+    "wire_hex": "feffffff9f0e0c0000000000007ac400000000e00000"
+  },
+  "cases": [
+    "ordinary direct contact",
+    "charged ordinary contact",
+    "amplified ordinary contact",
+    "authored explosive contact",
+    "bouncing projectile final contact"
+  ],
+  "controls": [
+    "Keep delayed explosion release counter for explosive predicted projectiles.",
+    "Never replay an additional contact/explosion effect at real world XYZ by repurposing the release position.",
+    "Non-impact cancellation remains no ch2 impact state.",
+    "Store authoritative terminal point for simulation/diagnostics without changing this native prediction contract."
+  ]
+}

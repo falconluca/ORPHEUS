@@ -14,7 +14,6 @@ use std::{
 use serde::Deserialize;
 
 use crate::accounts::parse_guid;
-use crate::ai_script::{AiActorSnapshot, AiPatrolSnapshot};
 use crate::collision_scene::CollisionScene;
 use crate::commands::Command;
 use crate::contact_body::CharacterBody;
@@ -27,10 +26,10 @@ use crate::game_debug::ContactClip;
 use crate::mover::VelocityChange;
 use crate::mover_ground::{pogo, standing_body, standing_capsule, standing_origin};
 use crate::mover_kinematics::{Ground, MotionInput, VelocityStep};
-use crate::mover_posture::IN_AIR;
+use crate::mover_posture::{IN_AIR, snap};
 use crate::mover_settings::MoverSettings;
 use crate::navigation::{PathOptions, PathQuery, find_path};
-use crate::patrol_script::{PatrolScript, WaitEvent};
+use crate::patrol_script::{AiActorSnapshot, AiPatrolSnapshot, PatrolScript, WaitEvent};
 use crate::script_init::ScriptedMotion;
 use crate::world::{Movement, NO_INPUT};
 
@@ -387,6 +386,12 @@ impl PatrolCollision {
 }
 
 #[derive(Debug)]
+struct WalkRoute {
+    destination: [f64; 3],
+    waypoints: VecDeque<[f64; 3]>,
+}
+
+#[derive(Debug)]
 pub struct Bot {
     pub entity: u32,
     pub slot: Option<u8>,
@@ -404,6 +409,8 @@ pub struct Bot {
     wait: f64,
     target: Option<[f64; 3]>,
     waypoints: VecDeque<[f64; 3]>,
+    walk_route: Option<WalkRoute>,
+    patrol_rejoin: Option<[f64; 3]>,
     collision: Option<PatrolCollision>,
     movement_blockers: Option<(u32, Arc<[CapsulePose]>)>,
     plans: Option<Arc<PatrolPlans>>,
@@ -420,6 +427,11 @@ pub struct Bot {
     stunned_until: u32,
     velocity_changes: Vec<(u32, crate::mover::VelocityChange)>,
     combat_motion_tick: Option<u32>,
+    script_modifiers: crate::mover_modifiers::ModifierTimeline,
+    mover_gravity_scale: f64,
+    anchor_return: Option<[f64; 3]>,
+    script_move_active: bool,
+    ally_separation: [f64; 2],
 }
 
 impl Bot {
@@ -452,6 +464,107 @@ impl Bot {
         bot
     }
 
+    /// Spawn a Lua Workshop custom bot at an arbitrary map position.
+    #[cfg(feature = "lua-mods")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mod_spawned(
+        entity: u32,
+        hero: u64,
+        body: u64,
+        name: String,
+        team: u8,
+        health: f64,
+        position: [f64; 3],
+        yaw: i32,
+        tick: u32,
+    ) -> Self {
+        let mut bot = Self::new(
+            entity,
+            Arc::new(BotSpawn {
+                hero,
+                body,
+                name,
+                team,
+                health,
+                position,
+                yaw,
+                placement_graphs: Vec::new(),
+                route: Vec::new(),
+                initial_index: 0,
+            }),
+            BotWalk::default(),
+        );
+        bot.records_from = Some(tick.saturating_add(1));
+        bot
+    }
+
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn pitch(&self) -> i32 {
+        self.pitch
+    }
+
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn set_mod_facing(&mut self, yaw_degrees: f64, pitch_degrees: f64, tick: u32) {
+        if yaw_degrees.is_finite() {
+            self.yaw = s16((yaw_degrees * YAW_UNITS / 360.0).round_ties_even());
+        }
+        if pitch_degrees.is_finite() {
+            self.pitch = (pitch_degrees.clamp(-89.0, 89.0) * YAW_UNITS / 360.0).round() as i32;
+        }
+        self.moved_tick = Some(tick);
+    }
+
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn set_mod_velocity(&mut self, velocity: [f64; 3], tick: u32) {
+        if velocity.iter().all(|v| v.is_finite()) {
+            self.velocity = velocity;
+            self.moved_tick = Some(tick);
+        }
+    }
+
+    /// Perform a rhythmic dance spin + celebratory bob visible to all players.
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn step_mod_dance(&mut self, tick: u32, base_y: f64) {
+        if self.dead {
+            return;
+        }
+        self.stop_objective(tick);
+        // Smooth rhythmic rotation (~180 deg/s) and subtle bounce
+        self.yaw = s16(self.yaw + (YAW_UNITS / 120.0));
+        let phase = (f64::from(tick % 30) / 30.0) * consts::TAU;
+        self.position[1] = base_y + phase.sin().abs() * 0.35;
+        self.pitch = (phase.cos() * 1400.0) as i32;
+        self.velocity = [0.0, 0.0, 0.0];
+        self.moved_tick = Some(tick);
+    }
+
+    /// Move a Workshop bot smoothly toward a target world position (`follow` mode).
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn step_mod_follow(&mut self, tick: u32, target: [f64; 3], speed_scale: f64) {
+        if self.dead {
+            return;
+        }
+        let dx = target[0] - self.position[0];
+        let dz = target[2] - self.position[2];
+        let dist = dx.hypot(dz);
+        if dist <= 2.5 {
+            self.yaw = heading([dx, dz]);
+            self.velocity = [0.0; 3];
+            self.moved_tick = Some(tick);
+            return;
+        }
+        let dt = TICK_PERIOD.as_secs_f64();
+        let speed = self.walk.speed * speed_scale.clamp(0.1, 10.0);
+        let step = (speed * dt).min(dist - 2.0).max(0.0);
+        let nx = dx / dist;
+        let nz = dz / dist;
+        self.position[0] += nx * step;
+        self.position[2] += nz * step;
+        self.yaw = heading([nx, nz]);
+        self.velocity = [nx * speed, 0.0, nz * speed];
+        self.moved_tick = Some(tick);
+    }
+
     /// Persistent controller entity ID for a seated bot across respawns.
     pub fn controller(&self) -> Option<u32> {
         self.slot
@@ -480,6 +593,8 @@ impl Bot {
             wait: 0.0,
             target: None,
             waypoints: VecDeque::new(),
+            walk_route: None,
+            patrol_rejoin: None,
             collision: None,
             movement_blockers: None,
             plans: None,
@@ -496,7 +611,21 @@ impl Bot {
             stunned_until: 0,
             velocity_changes: Vec::new(),
             combat_motion_tick: None,
+            script_modifiers: Default::default(),
+            mover_gravity_scale: GRAVITY_SCALE,
+            anchor_return: None,
+            script_move_active: false,
+            ally_separation: [0.0; 2],
             spawn,
+        }
+    }
+
+    pub(crate) fn set_breakables(
+        &mut self,
+        breakables: Arc<crate::collision_scene::BreakableState>,
+    ) {
+        if let Some(collision) = &mut self.collision {
+            collision.body.set_breakables(breakables);
         }
     }
 
@@ -518,6 +647,7 @@ impl Bot {
         category: u16,
         mut ground: impl FnMut(f64, f64, f64, f64) -> Option<f64>,
     ) {
+        self.mover_gravity_scale = settings.gravity_scale;
         self.collision = Some(PatrolCollision {
             body: standing_body(settings, Arc::clone(&world), self.position, category),
             lift: pogo(settings, false) as f32,
@@ -705,7 +835,114 @@ impl Bot {
         script: &PatrolScript,
         mut ground: impl FnMut(f64, f64, f64, f64) -> Option<f64>,
     ) -> io::Result<()> {
+        if self.script_move_active && !self.dead {
+            self.last_tick = Some(tick);
+            return Ok(());
+        }
+        // Apply passive gravity whenever a collision-backed bot is unsupported over empty air
+        // (e.g. knocked off a cliff or ledge) instead of letting patrol/anchor logic walk mid-air.
+        if !self.dead && self.collision.is_some() {
+            let [x, y, z] = self.position;
+            if ground(x, z, y + ARRIVED, y - STEP_UP).is_none() {
+                let dt = TICK_PERIOD.as_secs_f64();
+                let mut velocity = self.velocity;
+                velocity[1] = (velocity[1]
+                    - crate::mover_kinematics::WORLD_GRAVITY * GRAVITY_SCALE * dt)
+                    .max(-30.0);
+                let from = self.position;
+                let intended = [
+                    from[0] + velocity[0] * dt,
+                    from[1] + velocity[1] * dt,
+                    from[2] + velocity[2] * dt,
+                ];
+                let blockers = self.movement_blocker_snapshot(tick);
+                let blocker_slice = blockers.as_deref().unwrap_or(&[]);
+                let mut after = if let Some(collision) = self.collision.as_mut() {
+                    match collision.try_advance(
+                        tick,
+                        from,
+                        intended,
+                        dt,
+                        blocker_slice,
+                        Some(&mut velocity),
+                    ) {
+                        Ok(next) => next,
+                        Err(_) => intended,
+                    }
+                } else {
+                    intended
+                };
+                if let Some(floor_y) = ground(
+                    after[0],
+                    after[2],
+                    from[1] + STEP_UP,
+                    after[1].min(from[1]) - 0.15,
+                ) {
+                    if after[1] <= floor_y + 0.02 && velocity[1] <= 0.0 {
+                        after[1] = floor_y;
+                        velocity[1] = 0.0;
+                        self.movement_flags &= !IN_AIR;
+                    } else {
+                        self.movement_flags |= IN_AIR;
+                    }
+                } else {
+                    self.movement_flags |= IN_AIR;
+                }
+                self.position = after;
+                self.velocity = velocity;
+                self.target = None;
+                self.waypoints.clear();
+                self.held = [0; 2];
+                self.last_tick = Some(tick);
+                self.moved_tick = Some(tick);
+                return Ok(());
+            }
+        }
+        let sep = std::mem::take(&mut self.ally_separation);
+        if !self.dead && sep != [0.0; 2] && !self.is_stunned(tick) {
+            let dt = TICK_PERIOD.as_secs_f64();
+            let [x, y, z] = self.position;
+            let nx = x + sep[0];
+            let nz = z + sep[1];
+            let ny = ground(nx, nz, y + STEP_UP, y - DROP).unwrap_or(y);
+            let intended = [nx, ny, nz];
+            let blockers = self.movement_blocker_snapshot(tick);
+            let after = self.collision.as_mut().map_or(intended, |collision| {
+                collision.advance(
+                    tick,
+                    self.position,
+                    intended,
+                    dt,
+                    blockers.as_deref().unwrap_or(&[]),
+                )
+            });
+            if after != self.position {
+                self.position = after;
+                self.moved_tick = Some(tick);
+            }
+        }
         if !self.patrol_active() {
+            if !self.dead && self.anchor_return.is_some() && self.walk_route.is_none() {
+                if self.is_stunned(tick) {
+                    self.last_tick = Some(tick);
+                    self.stop_objective(tick);
+                    return Ok(());
+                }
+                let ticks = self
+                    .last_tick
+                    .map_or(1, |last| tick.saturating_sub(last))
+                    .min(CATCH_UP)
+                    .min(if self.stunned_until == 0 {
+                        u32::MAX
+                    } else {
+                        tick.saturating_sub(self.stunned_until.saturating_sub(1))
+                    });
+                if ticks == 0 {
+                    return Ok(());
+                }
+                self.last_tick = Some(tick);
+                self.step_anchor_return(tick, ticks, &mut ground);
+            }
             return Ok(());
         }
         if self.is_stunned(tick) {
@@ -750,6 +987,10 @@ impl Bot {
         self.stop_objective(tick);
     }
 
+    pub(crate) fn clear_stun(&mut self) {
+        self.stunned_until = 0;
+    }
+
     pub(crate) fn patrol_active(&self) -> bool {
         !self.spawn.route.is_empty() && !self.dead && !self.patrol_failed
     }
@@ -757,6 +998,27 @@ impl Bot {
     #[cfg(test)]
     pub(crate) fn fixture_walker(target: [f64; 3]) -> Self {
         tests::walker(target)
+    }
+
+    /// Synthetic walking input for actual-cast lifecycle tests; it does not
+    /// inject health, cold, freeze flags, modifiers or timer transitions.
+    #[cfg(test)]
+    pub(crate) fn fixture_patrol_goal(&mut self,tick:u32,goal:[f64;3],speed:f64) {
+        assert!(speed.is_finite()&&speed>0.&&goal.into_iter().all(f64::is_finite));
+        self.spawn=Arc::new(BotSpawn{hero:self.spawn.hero,name:self.spawn.name.clone(),body:self.spawn.body,
+            team:self.spawn.team,health:self.spawn.health,position:self.position,yaw:self.spawn.yaw,
+            placement_graphs:self.spawn.placement_graphs.clone(),route:vec![goal,self.position],initial_index:0});
+        let ratio=speed/self.walk.speed;
+        self.walk=BotWalk{speed,acceleration:self.walk.acceleration*ratio,brake:self.walk.brake*ratio};
+        self.index=0;self.start=self.position;self.target=Some(goal);self.keys=true;self.wait=0.;self.pace=speed;
+        self.last_tick=Some(tick);self.waypoints.clear();self.plans=None;self.walk_route=None;
+        self.moved_tick=Some(tick);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_effective_throttles(&self,tick:u32)->[f64;2] {
+        let raw=self.held.map(|value|f64::from(value)/FORWARD);
+        let (right,forward)=self.script_modifiers.at(tick).throttles(raw[0],raw[1]);[right,forward]
     }
 
     fn ai_actor_snapshot(&self, tick: u32) -> AiActorSnapshot {
@@ -946,6 +1208,22 @@ impl Bot {
         self.yaw = s16(self.yaw + left.clamp(-units, units));
     }
 
+    /// Keep authored AI input in the bot's facing frame, as the player mover
+    /// does. Identity modifiers preserve the original floating-point route.
+    fn controlled_walk_displacement(&self,tick:u32,yaw:f64,delta:[f64;2])->([f64;2],bool) {
+        let length=delta[0].hypot(delta[1]);
+        if length<=EPSILON {return (delta,false);}
+        let [dx,dz]=delta.map(|axis|axis/length);
+        let (sin,cos)=(yaw*consts::TAU/YAW_UNITS).sin_cos();
+        let raw=(-dx*cos+dz*sin,dx*sin+dz*cos);
+        let adjusted=self.script_modifiers.at(tick).throttles(raw.0,raw.1);
+        if adjusted==raw {return (delta,false);}
+        let (right,forward)=adjusted;
+        let next=[-right*cos+forward*sin,right*sin+forward*cos];
+        let cap=next[0].hypot(next[1]).max(1.);
+        (next.map(|axis|axis/cap*length),true)
+    }
+
     fn advance(
         &mut self,
         tick: u32,
@@ -956,7 +1234,15 @@ impl Bot {
     ) -> f64 {
         let dt = TICK_PERIOD.as_secs_f64();
         let [x, y, z] = self.position;
-        let [dx, dz] = self.direction;
+        let (controlled,modified)=self.controlled_walk_displacement(tick,self.yaw,self.direction);
+        let fraction=controlled[0].hypot(controlled[1]);
+        if fraction<=EPSILON {
+            if self.velocity!=[0.;3] {self.moved_tick=Some(tick);}
+            self.velocity=[0.;3];
+            return 0.;
+        }
+        let [dx,dz]=if modified {controlled.map(|axis|axis/fraction)}else{self.direction};
+        if modified {stride*=fraction;}
         let probe = stride.min(distance);
         let probe_y = self.floor(x + dx * probe, y, z + dz * probe, ground);
         let rise = (probe_y - y).abs();
@@ -964,7 +1250,7 @@ impl Bot {
             stride *= probe / probe.hypot(rise);
         }
         let reuse_probe = stride == probe && stride < distance;
-        let [nx, nz] = if stride >= distance {
+        let [nx, nz] = if stride >= distance && !modified {
             stride = distance;
             let [tx, _, tz] = self.target.expect("a walking bot has a target");
             [tx, tz]
@@ -982,10 +1268,10 @@ impl Bot {
         });
         self.position = [nx, ny, nz];
         self.velocity = [(nx - x) / dt, (ny - y) / dt, (nz - z) / dt];
-        if self.position == intended {
+        if self.position == intended && !modified {
             stride
         } else {
-            ((nx - x) * dx + (nz - z) * dz).max(0.0)
+            ((nx - x) * self.direction[0] + (nz - z) * self.direction[1]).max(0.0)
         }
     }
 
@@ -998,6 +1284,10 @@ impl Bot {
     ) -> f64 {
         if let Some(height) = ground(x, z, y + STEP_UP, y - DROP) {
             return height;
+        }
+        if self.collision.is_some() {
+            // Never float a collision-backed bot back up toward a target over missing ground.
+            return y;
         }
         let [sx, sy, sz] = self.start;
         let [tx, ty, tz] = self.target.expect("a walking bot has a target");
@@ -1016,12 +1306,29 @@ impl Bot {
 
     pub fn died(&mut self, tick: u32) {
         self.dead = true;
+        self.walk_route = None;
+        self.patrol_rejoin = None;
+        self.anchor_return = None;
+        self.ally_separation = [0.0; 2];
         self.movement_blockers = None;
         self.clear_velocity_changes();
+        self.script_modifiers = Default::default();
         self.keys = false;
         self.held = [0; 2];
         self.stand();
         self.moved_tick = Some(tick);
+    }
+
+    pub(crate) fn spawn_hitbox_ready(&self, tick: u32) -> bool {
+        !self.dead && self.records_from.is_none_or(|ready| tick >= ready)
+    }
+
+    pub(crate) fn set_ally_separation(&mut self, delta: [f64; 2]) {
+        self.ally_separation = delta;
+    }
+
+    pub(crate) fn has_anchor_return(&self) -> bool {
+        !self.dead && self.anchor_return.is_some()
     }
 
     pub fn respawned(&self, entity: u32, records_from: u32) -> Self {
@@ -1035,7 +1342,27 @@ impl Bot {
             trace: collision.trace.as_ref().map(|_| Box::default()),
         });
         fresh.plans = self.plans.clone();
+        fresh.mover_gravity_scale = self.mover_gravity_scale;
         fresh.records_from = Some(records_from);
+        fresh
+    }
+
+    /// Respawn a resurrected bot directly at its fallen location instead of its spawn anchor.
+    pub fn respawned_at(
+        &self,
+        entity: u32,
+        records_from: u32,
+        position: [f64; 3],
+        yaw: f64,
+    ) -> Self {
+        let mut fresh = self.respawned(entity, records_from);
+        fresh.position = position;
+        fresh.yaw = yaw;
+        if let Some(collision) = &mut fresh.collision {
+            collision
+                .body
+                .teleport(standing_origin(position, collision.lift));
+        }
         fresh
     }
 
@@ -1066,11 +1393,42 @@ impl Bot {
         }
     }
 
+    /// Match the player mover's next-frame activation and retirement semantics.
+    pub(crate) fn track_movement_modifiers(
+        &mut self,
+        frame: u32,
+        active: &std::collections::BTreeMap<
+            crate::mover_modifiers::ModifierKey,
+            crate::mover_modifiers::Modifier,
+        >,
+    ) {
+        self.script_modifiers.track(frame, active);
+    }
+
     pub(crate) fn queue_velocity_changes(
         &mut self,
         changes: Vec<(u32, crate::mover::VelocityChange)>,
     ) {
-        self.velocity_changes.extend(changes);
+        for (frame, change) in changes {
+            crate::mover::Mover::push_merged_velocity_change(
+                &mut self.velocity_changes,
+                frame,
+                change,
+            );
+        }
+    }
+
+    pub(crate) fn queue_status_velocity_changes(
+        &mut self,
+        changes: Vec<(u32, crate::mover::VelocityChange)>,
+    ) {
+        for (frame, change) in changes {
+            crate::mover::Mover::push_status_velocity_change(
+                &mut self.velocity_changes,
+                frame,
+                change,
+            );
+        }
     }
 
     /// Cancel pending movement edits when this body dies.
@@ -1109,14 +1467,19 @@ impl Bot {
         if self.combat_motion_tick == Some(tick) {
             return true;
         }
+        let base_settings = settings;
+        let active = self.script_modifiers.at(tick);
+        let settings = active.settings(base_settings);
+        let settings = &settings;
         let mut velocity = self.velocity;
         let continuing = self.combat_motion_tick.is_some() && velocity != [0.0; 3];
         let mut applied_impulse = false;
         self.velocity_changes.retain(|&(due, change)| {
-            if due <= tick && matches!(change, VelocityChange::Impulse(_)) {
+            if due <= tick {
                 let before = velocity;
                 change.apply(&mut velocity);
-                applied_impulse |= before != velocity;
+                applied_impulse |=
+                    matches!(change, VelocityChange::Impulse(_)) && before != velocity;
                 false
             } else {
                 true
@@ -1134,16 +1497,47 @@ impl Bot {
         let from = self.position;
         let [x, y, z] = from;
         let grounded = velocity[1] <= 0.0 && ground(x, z, y + ARRIVED, y - ARRIVED).is_some();
+        if grounded
+            && self.movement_flags & IN_AIR == 0
+            && !applied_impulse
+            && velocity.map(snap) == [0.0; 3]
+        {
+            // A sub-grid residue from contact or friction has no visible
+            // motion and must release steering back to the AI.
+            self.velocity = [0.0; 3];
+            return false;
+        }
         let previous_flags = self.movement_flags;
         if grounded {
-            velocity[1] = 0.0;
-            self.movement_flags &= !IN_AIR;
+            if velocity[1] < 0.0 {
+                velocity[1] = 0.0;
+            }
+            if velocity[1] == 0.0 {
+                self.movement_flags &= !IN_AIR;
+            } else {
+                self.movement_flags |= IN_AIR;
+            }
         } else {
             self.movement_flags |= IN_AIR;
         }
+        // Bound extreme knockback speeds so impulses (e.g. Lucio Soundwave) can never
+        // tunnel bots through thin floors or produce out-of-world NaN coordinates.
+        let speed = velocity[0].hypot(velocity[1]).hypot(velocity[2]);
+        if !speed.is_finite() {
+            self.velocity = [0.0; 3];
+            return false;
+        }
+        if speed > 45.0 {
+            let scale = 45.0 / speed;
+            velocity = [
+                velocity[0] * scale,
+                velocity[1] * scale,
+                velocity[2] * scale,
+            ];
+        }
         let starting_velocity = velocity;
-        let velocity = VelocityStep {
-            base: settings,
+        let mut velocity = VelocityStep {
+            base: base_settings,
             settings,
             input: MotionInput::from(&Command::default()),
             ground: if grounded {
@@ -1155,6 +1549,7 @@ impl Bot {
             dt,
         }
         .advance(velocity);
+        active.apply_velocity(&mut velocity, settings.jump_speed);
         if !velocity.into_iter().all(|axis| (axis as f32).is_finite()) {
             self.velocity = [0.0; 3];
             return false;
@@ -1169,26 +1564,109 @@ impl Bot {
                 travel_velocity[axis] = (starting_velocity[axis] + velocity[axis]) * 0.5;
             }
         }
-        let to = std::array::from_fn(|axis| from[axis] + travel_velocity[axis] * dt);
         let mut velocity = velocity;
-        let after = match collision.try_advance(
-            tick,
-            from,
-            to,
-            dt,
-            blockers.as_deref().unwrap_or(&[]),
-            Some(&mut velocity),
-        ) {
-            Ok(after) => after,
-            Err(_) => {
-                velocity = [0.0; 3];
-                from
+        let step_delta = std::array::from_fn::<f64, 3, _>(|axis| travel_velocity[axis] * dt);
+        let total_dist = step_delta[0].hypot(step_delta[1]).hypot(step_delta[2]);
+        let substeps = ((total_dist / 0.25).ceil() as usize).clamp(1, 4);
+        let sub_dt = dt / substeps as f64;
+        let blocker_slice = blockers.as_deref().unwrap_or(&[]);
+        let mut cur = from;
+        for step_index in 0..substeps {
+            let sub_vel = if step_index == 0 {
+                travel_velocity
+            } else {
+                velocity
+            };
+            let mut sub_to = std::array::from_fn(|axis| cur[axis] + sub_vel[axis] * sub_dt);
+            if grounded && sub_to[1] < cur[1] {
+                sub_to[1] = cur[1];
             }
-        };
-        self.position = after;
+            cur = match collision.try_advance(
+                tick,
+                cur,
+                sub_to,
+                sub_dt,
+                blocker_slice,
+                Some(&mut velocity),
+            ) {
+                Ok(next) => next,
+                Err(_) => {
+                    if grounded {
+                        velocity = [0.0; 3];
+                        break;
+                    }
+                    // Keep airborne gravity active even if a contact query fails mid-air.
+                    [cur[0], cur[1] + velocity[1] * sub_dt, cur[2]]
+                }
+            };
+            // Prevent any intermediate high-speed substep from dipping below walkable ground,
+            // using a probe ceiling above `from[1] + STEP_UP` so a downward actor push (>0.45m)
+            // still resolves back onto the floor without snapping ascending bots to ceilings.
+            if let Some(floor_y) =
+                ground(cur[0], cur[2], from[1] + STEP_UP, cur[1].min(from[1]) - 3.5)
+            {
+                if cur[1] < floor_y {
+                    cur[1] = floor_y;
+                    if velocity[1] < 0.0 {
+                        velocity[1] = 0.0;
+                    }
+                }
+            }
+        }
+        let mut after = cur;
+        // Clamp combat-motion vertical position against walkable ground beneath the
+        // actor's feet so explosive knockback impulses never push bots under the floor
+        // without accidentally snapping upward-launched bots onto overhead geometry.
+        let floor_probe = ground(
+            after[0],
+            after[2],
+            from[1] + STEP_UP,
+            after[1].min(from[1]) - 3.5,
+        );
+        if let Some(floor_y) = floor_probe {
+            if after[1] < floor_y || (velocity[1] <= 0.0 && after[1] <= floor_y + 0.02) {
+                after[1] = floor_y;
+                if velocity[1] < 0.0 {
+                    velocity[1] = 0.0;
+                }
+                if velocity[1] <= 0.0 {
+                    self.movement_flags &= !IN_AIR;
+                }
+            }
+        } else {
+            self.movement_flags |= IN_AIR;
+        }
+        self.position = std::array::from_fn(|i| {
+            let v = after[i];
+            if v.is_finite() {
+                v.clamp(-8000.0, 8000.0)
+            } else {
+                from[i]
+            }
+        });
+        if after != from {
+            self.walk_route = None;
+            if self.patrol_active() {
+                // Keep the authored leg in progress. During a wait, return to
+                // the position the bot was holding before the impulse.
+                let destination = self.target.map_or(from, |_| self.spawn.route[self.index]);
+                self.patrol_rejoin.get_or_insert(destination);
+            } else if !self.dead
+                && self.spawn.placement_graphs.is_empty()
+                && planar_distance(after, self.spawn.position) > ARRIVED
+            {
+                self.anchor_return = Some(self.spawn.position);
+            }
+        }
         // The solver may move an overlapping capsule sideways to separate it.
         // That position correction must not create momentum for the next tick.
-        self.velocity = velocity;
+        self.velocity = velocity.map(|v| {
+            if v.is_finite() {
+                v.clamp(-200.0, 200.0)
+            } else {
+                0.0
+            }
+        });
         self.held = [0; 2];
         self.combat_motion_tick = Some(tick);
         self.last_tick = Some(tick);
@@ -1196,6 +1674,126 @@ impl Bot {
             self.moved_tick = Some(tick);
         }
         true
+    }
+
+    fn step_anchor_return(
+        &mut self,
+        tick: u32,
+        ticks: u32,
+        ground: &mut impl FnMut(f64, f64, f64, f64) -> Option<f64>,
+    ) {
+        let blockers = self.movement_blocker_snapshot(tick);
+        let blockers = blockers.as_deref().unwrap_or(&[]);
+        let dt = TICK_PERIOD.as_secs_f64();
+        for at in tick - (ticks - 1)..=tick {
+            let before = (self.position, self.yaw.round_ties_even());
+            self.held = [0; 2];
+            if self.target.is_some() {
+                let mut offset = self.to_target();
+                let mut distance = offset[0].hypot(offset[1]);
+                if distance <= ARRIVED {
+                    if let Some(goal) = self.waypoints.pop_front() {
+                        self.target = Some(goal);
+                        self.start = self.position;
+                        offset = self.to_target();
+                        distance = offset[0].hypot(offset[1]);
+                    }
+                }
+                if distance <= ARRIVED {
+                    self.stand();
+                    self.keys = false;
+                } else {
+                    self.direction = offset.map(|axis| axis / distance);
+                    let desired_yaw = heading(self.direction);
+                    let yaw_error = s16(desired_yaw - self.yaw);
+                    let return_turn = (TURN_RATE * 3.0) * dt;
+                    if yaw_error.abs() <= return_turn + EPSILON {
+                        self.yaw = s16(desired_yaw);
+                    } else {
+                        self.yaw = s16(self.yaw + yaw_error.clamp(-return_turn, return_turn));
+                    }
+                    // Turn toward the return path before walking so knocked-back bots
+                    // do not backpedal facing away from their destination.
+                    if s16(desired_yaw - self.yaw).abs() > 8192.0 {
+                        self.pace = 0.0;
+                        self.velocity = [0.0; 3];
+                        self.held = [0; 2];
+                    } else {
+                        let pace = self.walk.speed.min(self.pace + self.walk.acceleration * dt);
+                        let stride = (pace * dt).min(distance);
+                        self.pace = pace;
+                        self.held = throttles(self.yaw, self.direction);
+                        self.last_held = self.held;
+                        self.input_tick = Some(at);
+                        let moved = self.advance(at, stride, distance, ground, blockers);
+                        if moved <= EPSILON {
+                            self.stand();
+                            self.keys = false;
+                            self.held = [0; 2];
+                        }
+                    }
+                }
+            } else {
+                let target_yaw = f64::from(self.spawn.yaw);
+                let left = s16(target_yaw - self.yaw);
+                let units = TURN_RATE * dt;
+                if left.abs() <= units + EPSILON {
+                    self.yaw = s16(target_yaw);
+                    self.anchor_return = None;
+                } else {
+                    self.yaw = s16(self.yaw + left.clamp(-units, units));
+                }
+            }
+            if (self.position, self.yaw.round_ties_even()) != before {
+                self.moved_tick = Some(at);
+            }
+            if self.anchor_return.is_none() {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn rejoin_patrol(
+        &mut self,
+        tick: u32,
+        plan: impl FnOnce([f64; 3], [f64; 3]) -> PathQuery,
+    ) {
+        if self.has_combat_motion() || self.is_stunned(tick) {
+            return;
+        }
+        if !self.patrol_active() {
+            if !self.dead && self.spawn.placement_graphs.is_empty() && self.target.is_none() {
+                let Some(destination) = self.anchor_return else {
+                    return;
+                };
+                if planar_distance(self.position, destination) > ARRIVED {
+                    if let PathQuery::Found(path) = plan(self.position, destination) {
+                        self.waypoints = path.into_iter().skip(1).collect();
+                        self.target = Some(self.waypoints.pop_front().unwrap_or(destination));
+                        self.start = self.position;
+                        self.keys = true;
+                        self.turning = 0.0;
+                    } else if self.collision.is_none() {
+                        self.waypoints.clear();
+                        self.target = Some(destination);
+                        self.start = self.position;
+                        self.keys = true;
+                        self.turning = 0.0;
+                    }
+                }
+            }
+            return;
+        }
+        let Some(destination) = self.patrol_rejoin.take() else {
+            return;
+        };
+        if let PathQuery::Found(path) = plan(self.position, destination) {
+            self.waypoints = path.into_iter().skip(1).collect();
+            self.target = Some(self.waypoints.pop_front().unwrap_or(destination));
+            self.start = self.position;
+            self.keys = true;
+            self.turning = 0.0;
+        }
     }
 
     /// Freeze the room's actor-contact admission for this update tick.
@@ -1286,9 +1884,36 @@ impl Bot {
                 }
                 to
             }
+            ScriptedMotion::Teleport(relocation) => {
+                let Some(to) = relocation.teleport_destination() else {
+                    return false;
+                };
+                let origin = standing_origin(to, collision.lift);
+                if !collision
+                    .body
+                    .relocate_if_clear(origin, blockers)
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+                if let Some(trace) = &mut collision.trace {
+                    trace.last_clip = None;
+                    #[cfg(any(test, feature = "inspector"))]
+                    trace.last_normals.clear();
+                }
+                to
+            }
         };
-        self.position = after;
+        self.position = std::array::from_fn(|i| {
+            let v = after[i];
+            if v.is_finite() {
+                v.clamp(-8000.0, 8000.0)
+            } else {
+                from[i]
+            }
+        });
         if after != from {
+            self.walk_route = None;
             self.moved_tick = Some(tick);
         }
         true
@@ -1299,10 +1924,105 @@ impl Bot {
     }
 
     pub(crate) fn move_to_objective(&mut self, tick: u32, target: [f64; 3], speed: f64) {
-        self.walk_to(tick, target, speed, true);
+        self.walk_to(tick, target, speed, true, false, true);
     }
 
-    pub(crate) fn walk_to(&mut self, tick: u32, target: [f64; 3], speed: f64, face_target: bool) {
+    /// Sweep an authored body drive directly; pathfinding and walking inputs
+    /// must not redirect a forced pull around obstacles or reject it as stunned.
+    pub(crate) fn follow_script_move(
+        &mut self, tick: u32, destination: [f64; 3], speed: f64,
+    ) -> Option<crate::script_init::MoveOutcome> {
+        use crate::script_init::MoveOutcome;
+        self.script_move_active = true;
+        if self.dead || self.collision.is_none() {
+            return Some(MoveOutcome::Blocked);
+        }
+        if self.combat_motion_tick == Some(tick) {
+            return None;
+        }
+        self.walk_route = None;
+        let distance = |point: [f64; 3]| {
+            (destination[0] - point[0]).hypot(destination[1] - point[1])
+                .hypot(destination[2] - point[2])
+        };
+        let before = distance(self.position);
+        self.walk_to(tick, destination, speed, false, false, false);
+        let remaining = distance(self.position);
+        // Use the owner mover's 1/1024 m completion precision and measured
+        // solver progress, so a blocked capsule cannot keep the state alive.
+        if remaining <= 1.0 / 1024.0 {
+            Some(MoveOutcome::Arrived)
+        } else if before - remaining < 1.0 / 2048.0 {
+            Some(MoveOutcome::Blocked)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn end_script_move(&mut self, tick: u32) {
+        if std::mem::take(&mut self.script_move_active) {
+            self.stop_objective(tick);
+        }
+    }
+
+    pub(crate) fn follow_walk_request(
+        &mut self,
+        tick: u32,
+        destination: [f64; 3],
+        speed: f64,
+        plan: impl FnOnce([f64; 3]) -> PathQuery,
+    ) {
+        if self.combat_motion_tick == Some(tick) {
+            return;
+        }
+        if self
+            .walk_route
+            .as_ref()
+            .is_some_and(|route| route.destination != destination)
+        {
+            self.walk_route = None;
+        }
+        let route = self.walk_route.get_or_insert_with(|| {
+            let waypoints = match plan(self.position) {
+                PathQuery::Found(path) => path.into_iter().skip(1).collect(),
+                _ => VecDeque::new(),
+            };
+            WalkRoute {
+                destination,
+                waypoints,
+            }
+        });
+        while route
+            .waypoints
+            .front()
+            .is_some_and(|&next| planar_distance(self.position, next) <= ARRIVED)
+        {
+            route.waypoints.pop_front();
+        }
+        // The graph's destination remains the last target of the mover.
+        let next = route.waypoints.front().copied().unwrap_or(destination);
+        self.walk_to(tick, next, speed, true, true, true);
+    }
+
+    pub(crate) fn end_walk_request(&mut self, tick: u32) {
+        self.walk_route = None;
+        let home_yaw = f64::from(self.spawn.yaw);
+        if (self.yaw - home_yaw).abs() > EPSILON {
+            self.yaw = home_yaw;
+            self.moved_tick = Some(tick);
+        }
+        self.stop_objective(tick);
+    }
+
+    fn walk_to(
+        &mut self,
+        tick: u32,
+        target: [f64; 3],
+        speed: f64,
+        face_target: bool,
+        smooth_turn: bool,
+        input_controlled: bool,
+    ) {
         if self.combat_motion_tick == Some(tick) {
             return;
         }
@@ -1315,17 +2035,26 @@ impl Bot {
         }
         let dt = TICK_PERIOD.as_secs_f64();
         let fraction = (speed * dt / distance).min(1.0);
-        let mut intended = [
-            start[0] + x * fraction,
-            start[1] + y * fraction,
-            start[2] + z * fraction,
-        ];
+        let requested=[x*fraction,y*fraction,z*fraction];
+        let planned_yaw=if face_target&&(x!=0.||z!=0.) {
+            if smooth_turn {s16(self.yaw+s16(heading([x,z])-self.yaw).clamp(-TURN_RATE*dt,TURN_RATE*dt))}
+            else{heading([x,z])}
+        }else{self.yaw};
+        let (planar,modified)=if input_controlled {
+            self.controlled_walk_displacement(tick,planned_yaw,[requested[0],requested[2]])
+        }else{([requested[0],requested[2]],false)};
+        let horizontal=requested[0].hypot(requested[2]);
+        let vertical_scale=if modified&&horizontal>EPSILON {planar[0].hypot(planar[1])/horizontal}else{1.};
+        let steering=if modified&&x.hypot(z)>EPSILON {throttles(planned_yaw,[x/x.hypot(z),z/x.hypot(z)])}else{[0;2]};
+        let mut intended=if modified {[start[0]+planar[0],start[1]+requested[1]*vertical_scale,start[2]+planar[1]]}
+            else{[start[0]+requested[0],start[1]+requested[1],start[2]+requested[2]]};
         if self
             .velocity_changes
             .iter()
             .any(|&(frame, _)| frame == tick)
         {
-            let mut velocity = [x * fraction / dt, y * fraction / dt, z * fraction / dt];
+            let mut velocity=if modified {std::array::from_fn(|axis|(intended[axis]-start[axis])/dt)}
+                else{[x*fraction/dt,y*fraction/dt,z*fraction/dt]};
             for &(_, change) in self
                 .velocity_changes
                 .iter()
@@ -1346,18 +2075,38 @@ impl Bot {
             blockers.as_deref().unwrap_or(&[]),
         );
         if self.position == start {
-            self.stop_objective(tick);
+            if modified {
+                let before=(self.velocity,self.held,self.yaw);
+                self.velocity=[0.;3];self.held=steering;self.yaw=planned_yaw;
+                if self.held!=[0;2] {self.last_held=self.held;self.input_tick=Some(tick);}
+                if (self.velocity,self.held,self.yaw)!=before {self.moved_tick=Some(tick);}
+            }else{self.stop_objective(tick);}
             return;
         }
-        self.velocity = std::array::from_fn(|axis| (self.position[axis] - start[axis]) / dt);
-        if face_target {
-            self.yaw = heading([x, z]);
-            self.held = [0, FORWARD as i8];
-        } else {
-            self.held = throttles(self.yaw, [x / distance, z / distance]);
+        let delta: [f64; 3] = std::array::from_fn(|axis| self.position[axis] - start[axis]);
+        self.velocity = delta.map(|axis| axis / dt);
+        let [dx, _, dz] = delta;
+        let horizontal = dx.hypot(dz);
+        if face_target && (x != 0.0 || z != 0.0) {
+            if smooth_turn {
+                let planar = x.hypot(z);
+                if planar > EPSILON {
+                    self.direction = [x / planar, z / planar];
+                    self.turn(dt);
+                }
+            } else {
+                self.yaw = heading([x, z]);
+            }
         }
-        self.last_held = self.held;
-        self.input_tick = Some(tick);
+        self.held = if modified {steering}else if (snap(dx), snap(dz)) == (0.0, 0.0) {
+            [0; 2]
+        } else {
+            throttles(self.yaw, [dx / horizontal, dz / horizontal])
+        };
+        if self.held != [0; 2] {
+            self.last_held = self.held;
+            self.input_tick = Some(tick);
+        }
         self.moved_tick = Some(tick);
     }
 
@@ -1424,7 +2173,9 @@ impl Bot {
             throttles: self.held,
             input_frame,
             input_throttles: self.last_held,
-            gravity: GRAVITY_SCALE,
+            gravity: crate::mover_modifiers::narrow(
+                self.mover_gravity_scale * self.script_modifiers.at(tick).intent(11, 1.0),
+            ),
             ..Movement::default()
         }
     }
@@ -1576,6 +2327,9 @@ mod tests {
         assert!(blocked.last_contact_clip().is_none());
         assert_eq!(blocked.velocity, before.velocity);
         assert_eq!(blocked.moved_tick, Some(12));
+        let teleport = |to| ScriptedMotion::Teleport(Relocation::new(to).unwrap());
+        assert!(blocked.apply_scripted_motion(13, teleport([0.0; 3])));
+        assert_eq!(blocked.position, [0.0; 3]);
 
         let mut actor_blocked = walker([0.0, 0.0, 10.0]);
         let fallback = actor_blocked.contact_capsule(&settings);
@@ -1605,6 +2359,30 @@ mod tests {
         let occupied = ScriptedMotion::Relocate(Relocation::new(actor_feet).unwrap());
         assert!(!actor_blocked.apply_scripted_motion(20, occupied));
         assert_eq!(actor_blocked.position, before_relocation);
+
+        actor_blocked.set_movement_blockers(21, vec![actor]);
+        let capsule = actor_blocked
+            .collision
+            .as_ref()
+            .unwrap()
+            .body
+            .capsule_pose();
+        assert!(!actor_blocked.apply_scripted_motion(21, teleport(actor_feet)));
+        assert_eq!(actor_blocked.position, before_relocation);
+        assert_eq!(
+            actor_blocked
+                .collision
+                .as_ref()
+                .unwrap()
+                .body
+                .capsule_pose(),
+            capsule
+        );
+        assert_eq!(actor_blocked.moved_tick, Some(20));
+        assert_eq!(actor_blocked.velocity, before.velocity);
+        assert!(actor_blocked.apply_scripted_motion(21, teleport(behind_wall)));
+        assert_eq!(actor_blocked.position, behind_wall);
+        assert_eq!(actor_blocked.moved_tick, Some(21));
     }
 
     #[test]
@@ -1660,6 +2438,63 @@ mod tests {
         blocked.died(103);
         assert!(!blocked.has_movement_blockers(103));
         assert!(blocked.movement_blockers(103).is_empty());
+    }
+
+    #[test]
+    fn passive_ally_separation_respects_current_hostile_blockers() {
+        #[derive(Deserialize)]
+        struct Case {
+            radius: f64,
+            blocker_x: f64,
+            separation_x: f64,
+            ticks: u32,
+        }
+        let case: Case = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/npc-team-separation-v1.json"
+        ))
+        .unwrap();
+        let settings = MoverSettings {
+            stand_radius: case.radius,
+            ..MoverSettings::default()
+        };
+        let blocker = standing_capsule(&settings, [case.blocker_x, 0.0, 0.0]);
+        let patrol = PatrolScript::load().unwrap();
+        let idle = || {
+            let mut bot = walker([0.0; 3]);
+            Arc::get_mut(&mut bot.spawn).unwrap().route.clear();
+            bot
+        };
+        let mut bound = idle();
+        let mut unbound = idle();
+        bound.attach_collision(
+            &settings,
+            Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+            0x18,
+            |_, _, _, _| Some(0.0),
+        );
+        let min_distance = case.radius + f64::from(blocker.radius);
+        for tick in 1..=case.ticks {
+            for bot in [&mut bound, &mut unbound] {
+                bot.set_movement_blockers(tick, vec![blocker]);
+                bot.set_ally_separation([case.separation_x, 0.0]);
+                bot.step(tick, &patrol, |_, _, _, _| Some(0.0)).unwrap();
+            }
+            let gap = case.blocker_x - bound.position[0];
+            assert!(
+                gap >= min_distance - f64::from(crate::contact_triangle::TOUCH),
+                "{gap}"
+            );
+        }
+        assert!(bound.position[0] > 0.0);
+        assert!(unbound.position[0] > case.blocker_x);
+
+        // Last tick's obstacle no longer participates.
+        let at_contact = bound.position[0];
+        bound.set_ally_separation([case.separation_x, 0.0]);
+        bound
+            .step(case.ticks + 1, &patrol, |_, _, _, _| Some(0.0))
+            .unwrap();
+        assert!((bound.position[0] - at_contact - case.separation_x).abs() < 1.0e-6);
     }
 
     fn route_vector(bots: &mut [Bot], ticks: impl IntoIterator<Item = u32>) -> String {
@@ -2016,7 +2851,7 @@ mod tests {
     }
 
     #[test]
-    fn patrol_detour_routes_around_wide_wall_via_shared_navigation() {
+    fn patrol_and_scripted_return_share_navigation_around_wide_wall() {
         use crate::collision_cache::{CollisionCache, Mesh, Triangle};
         use serde_json::json;
         use std::collections::BTreeSet;
@@ -2085,13 +2920,81 @@ mod tests {
         let world = Arc::new(ContactWorld::from_movement_cache(cache, &ids).unwrap());
         let settings = MoverSettings::default();
         let mut bot = walker([0.0, 0.0, 8.0]);
-        bot.attach_scene_collision(&settings, Some(&scene), world, 0x18, |_, _, _, _| Some(0.0));
+        bot.attach_scene_collision(
+            &settings,
+            Some(&scene),
+            Arc::clone(&world),
+            0x18,
+            |_, _, _, _| Some(0.0),
+        );
         let plans = bot.plans.as_ref().expect("planned patrol legs");
         assert!(
             plans.first[0].is_some(),
             "shared navigation should compute a detour around the 3m-wide wall: {:?}",
             plans.first
         );
+
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/ai-navigation-destination-v1.json"
+        ))
+        .unwrap();
+        let input = &fixture["wall_return"];
+        let start = serde_json::from_value(input["displaced_position"].clone()).unwrap();
+        let destination = serde_json::from_value(input["destination"].clone()).unwrap();
+        let speed = input["speed"].as_f64().unwrap();
+        let wall = input["wall_z"].as_f64().unwrap();
+        let half_width = input["wall_half_width"].as_f64().unwrap();
+        let mut returning = walker(destination);
+        Arc::get_mut(&mut returning.spawn).unwrap().route.clear();
+        returning.position = start;
+        let movers = crate::mover_settings::MoverCatalog::default();
+        let queries = crate::scene_assets::BotQueries::new(false, &movers, &scene, Some(&world));
+        let mut crossed = false;
+        let tick_budget = input["tick_budget"].as_u64().unwrap() as u32;
+        for tick in 1..=tick_budget {
+            let prior = returning.position;
+            queries.step_ai_walk(&mut returning, tick, destination, speed);
+            if prior[2] >= wall && returning.position[2] < wall {
+                assert!(returning.position[0].abs() > half_width);
+                assert_ne!(returning.movement(tick).throttles, [0; 2]);
+                crossed = true;
+            }
+        }
+        assert!(crossed, "scripted walk stopped at {:?}", returning.position);
+        assert!(planar_distance(returning.position, destination) <= ARRIVED);
+        returning.end_walk_request(tick_budget + 1);
+        assert!(returning.walk_route.is_none());
+        assert_eq!(returning.movement(tick_budget + 1).throttles, [0; 2]);
+
+        let mut patrol_bot = walker(start);
+        patrol_bot.position = start;
+        patrol_bot.target = Some(destination);
+        patrol_bot.keys = true;
+        let mut ground = |_, _, top, bottom| (bottom <= 0.0 && 0.0 <= top).then_some(0.0);
+        patrol_bot.attach_collision(&settings, Arc::clone(&world), 0x18, ground);
+        let impulse = serde_json::from_value(input["patrol_impulse"].clone()).unwrap();
+        patrol_bot.queue_velocity_changes(vec![(1, VelocityChange::Impulse(impulse))]);
+        let patrol = PatrolScript::load().unwrap();
+        let mut crossed = false;
+        for tick in 1..=tick_budget {
+            if patrol_bot.step_combat_motion(tick, &settings, &mut ground) {
+                continue;
+            }
+            let prior = patrol_bot.position;
+            queries.rejoin_patrol(&mut patrol_bot, tick, 0x18);
+            patrol_bot.step(tick, &patrol, ground).unwrap();
+            if prior[2] >= wall && patrol_bot.position[2] < wall {
+                assert!(patrol_bot.position[0].abs() > half_width);
+                assert_ne!(patrol_bot.movement(tick).throttles, [0; 2]);
+                crossed = true;
+            }
+            if planar_distance(patrol_bot.position, destination) <= ARRIVED && !patrol_bot.keys {
+                break;
+            }
+        }
+        assert!(crossed, "patrol stopped at {:?}", patrol_bot.position);
+        assert!(planar_distance(patrol_bot.position, destination) <= ARRIVED);
+        assert_eq!(patrol_bot.index, 0, "the authored patrol leg is retained");
     }
 
     #[test]
@@ -2142,6 +3045,7 @@ mod tests {
         assert!(fresh.walking());
     }
 
+    #[cfg(feature = "lua-debug")]
     #[test]
     fn failed_patrol_decision_leaves_the_route_unmodified_and_only_stops_that_body() {
         let patrol = PatrolScript::from_source(
@@ -2186,6 +3090,7 @@ mod tests {
         assert!(fresh.walking());
     }
 
+    #[cfg(feature = "lua-debug")]
     #[test]
     fn failed_release_does_not_publish_an_unapplied_input() {
         let patrol = PatrolScript::from_source(
@@ -2373,6 +3278,78 @@ fn grounded_bot_moves_once_per_small_horizontal_impulse() {
 }
 
 #[test]
+fn grounded_velocity_below_movement_precision_releases_npc_steering() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../fixtures/behavior/bot-grounded-impulse-v1.json"
+    ))
+    .unwrap();
+    let settling = &fixture["settling"];
+    let residue = serde_json::from_value(settling["velocity"].clone()).unwrap();
+    let tick = u32::try_from(settling["tick"].as_u64().unwrap()).unwrap();
+    let settings = MoverSettings::default();
+    let room = Arc::new(ContactWorld::new(Vec::new()).unwrap());
+    let mut bot = tests::walker([0.0, 0.0, 10.0]);
+    let mut floor = |_, _, top, bottom| (bottom <= 0.0 && 0.0 <= top).then_some(0.0);
+    bot.attach_collision(&settings, Arc::clone(&room), 0x18, floor);
+    bot.velocity = residue;
+    bot.combat_motion_tick = Some(tick - 1);
+    assert!(!bot.step_combat_motion(tick, &settings, &mut floor));
+    assert!(!bot.has_combat_motion());
+    assert_eq!(bot.velocity, [0.0; 3]);
+    let patrol = PatrolScript::load().unwrap();
+    for next in tick..tick + 200 {
+        bot.step(next, &patrol, floor).unwrap();
+    }
+    assert!(bot.position[2] > 0.1, "{:?}", bot.position);
+    assert!(bot.input_tick.is_some());
+
+    let mut airborne = tests::walker([0.0, 0.0, 10.0]);
+    airborne.attach_collision(&settings, room, 0x18, |_, _, _, _| None);
+    airborne.velocity = residue;
+    airborne.combat_motion_tick = Some(tick - 1);
+    assert!(airborne.step_combat_motion(tick, &settings, &mut |_, _, _, _| None));
+    assert!(airborne.has_combat_motion());
+    assert!(airborne.velocity[1] < 0.0);
+}
+
+#[test]
+fn scripted_walk_publishes_locomotion_only_for_horizontal_travel() {
+    let input: serde_json::Value = serde_json::from_str(include_str!(
+        "../../fixtures/behavior/ai-navigation-destination-v1.json"
+    ))
+    .unwrap();
+    let contract = &input["observer_locomotion"];
+    let target = serde_json::from_value(contract["walking_target"].clone()).unwrap();
+    let throttle: [i8; 2] = serde_json::from_value(contract["walking_throttles"].clone()).unwrap();
+    let yaw = contract["aim_yaw"].as_i64().unwrap() as i32;
+    let speed = contract["speed"].as_f64().unwrap();
+    let mut bot = tests::walker(target);
+    bot.yaw = f64::from(yaw);
+    bot.attach_collision(
+        &MoverSettings::default(),
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+        0x18,
+        |_, _, _, _| None,
+    );
+    bot.walk_to(10, target, speed, false, false, true);
+    let walking = bot.movement(10);
+    assert_eq!(walking.yaw, yaw);
+    assert_eq!(walking.throttles, throttle);
+    assert!(walking.velocity[2] > 0.0);
+
+    let mut vertical_target = bot.position;
+    vertical_target[1] = contract["vertical_target_y"].as_f64().unwrap();
+    bot.move_to_objective(11, vertical_target, speed);
+    let vertical = bot.movement(11);
+    assert_eq!(vertical.yaw, yaw);
+    assert_eq!(vertical.throttles, [0; 2]);
+    assert_eq!(vertical.input_frame, Some(10));
+    assert_eq!(vertical.input_throttles, throttle);
+    assert!(vertical.velocity[1] > 0.0);
+    assert!(bot.record_due(11, 4));
+}
+
+#[test]
 fn bot_contact_separation_does_not_become_knockback_velocity() {
     #[derive(Deserialize)]
     struct Overlap {
@@ -2419,4 +3396,157 @@ fn bot_contact_separation_does_not_become_knockback_velocity() {
         "{:?}",
         bot.position
     );
+}
+
+#[test]
+fn stationary_bot_returns_to_anchor_and_restores_spawn_yaw_after_impulse() {
+    let mut bot = tests::walker([0.0, 0.0, 10.0]);
+    Arc::get_mut(&mut bot.spawn).unwrap().route.clear();
+    let settings = MoverSettings::default();
+    let mut floor = |_, _, top, bottom| (bottom <= 0.0 && 0.0 <= top).then_some(0.0);
+    bot.attach_collision(
+        &settings,
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+        0x08,
+        floor,
+    );
+    bot.queue_velocity_changes(vec![(12, VelocityChange::Impulse([6.0, 0.0, 0.0]))]);
+    for tick in 12..=40 {
+        if !bot.step_combat_motion(tick, &settings, &mut floor) {
+            break;
+        }
+    }
+    assert!(bot.has_anchor_return());
+    assert!(planar_distance(bot.position, bot.spawn.position) > ARRIVED);
+
+    let patrol = PatrolScript::load().unwrap();
+    let mut tick = 41;
+    while bot.has_anchor_return() && tick < 200 {
+        bot.rejoin_patrol(tick, |start, destination| {
+            PathQuery::Found(vec![start, destination])
+        });
+        bot.step(tick, &patrol, &mut floor).unwrap();
+        tick += 1;
+    }
+    assert!(!bot.has_anchor_return());
+    assert!(planar_distance(bot.position, bot.spawn.position) <= ARRIVED);
+    assert!((bot.yaw - f64::from(bot.spawn.yaw)).abs() <= EPSILON);
+}
+
+#[test]
+fn respawned_bot_delays_hitbox_until_records_from() {
+    let bot = tests::walker([0.0, 0.0, 10.0]);
+    assert!(bot.spawn_hitbox_ready(0));
+    let respawned = bot.respawned(BOT_ENTITY + 1, 50);
+    assert!(!respawned.spawn_hitbox_ready(49));
+    assert!(respawned.spawn_hitbox_ready(50));
+    assert!(respawned.spawn_hitbox_ready(51));
+}
+
+#[test]
+fn same_tick_helix_impulses_merge_without_stacking() {
+    let mut bot = tests::walker([0.0, 0.0, 10.0]);
+    let settings = MoverSettings::default();
+    let mut floor = |_, _, top, bottom| (bottom <= 0.0 && 0.0 <= top).then_some(0.0);
+    bot.attach_collision(
+        &settings,
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+        0x08,
+        floor,
+    );
+    bot.queue_velocity_changes(vec![
+        (12, VelocityChange::Impulse([4.0, 6.0, 0.0])),
+        (12, VelocityChange::Impulse([4.0, 6.0, 0.0])),
+        (12, VelocityChange::Impulse([4.0, 6.0, 0.0])),
+    ]);
+    assert!(bot.step_combat_motion(12, &settings, &mut floor));
+    assert!(bot.velocity[0] <= 4.0 + 1.0e-4, "{:?}", bot.velocity);
+    assert!(bot.velocity[1] <= 6.0 + 1.0e-4, "{:?}", bot.velocity);
+}
+
+
+#[test]
+fn stock_bot_gravity_modifiers_suspend_then_slam_and_expire() {
+    use crate::mover_modifiers::{Modifier, ModifierKey, Operation};
+    let case: serde_json::Value = serde_json::from_str(include_str!(
+        "../../fixtures/behavior/stock-bot-timed-motion-v1.json"
+    )).unwrap();
+    let gravity = &case["gravity"];
+    let start = gravity["start"].as_u64().unwrap() as u32;
+    let transition = gravity["transition"].as_u64().unwrap() as u32;
+    let expire = gravity["expire"].as_u64().unwrap() as u32;
+    let impulse = serde_json::from_value(case["expected"]["impulse"].clone()).unwrap();
+    let key = ModifierKey {instance:2,state:3,slot:0};
+    let modifier = |value| std::collections::BTreeMap::from([(key,Modifier {
+        index:gravity["modifier_slot"].as_u64().unwrap() as u8,
+        operation:Operation::Set,value,priority:0.0,
+    })]);
+    let settings = MoverSettings::default();
+    let mut bot = tests::walker([0.0,0.0,10.0]);
+    let mut floor = |_,_,top,bottom| (bottom<=0.0&&0.0<=top).then_some(0.0);
+    bot.attach_collision(&settings,Arc::new(ContactWorld::new(Vec::new()).unwrap()),0x18,&mut floor);
+    bot.track_movement_modifiers(start,&modifier(gravity["suspend"].as_f64().unwrap()));
+    assert_eq!(bot.movement(start).gravity,settings.gravity_scale,"activation starts on the next pose");
+    assert_eq!(bot.movement(start+1).gravity,0.0);
+    bot.queue_status_velocity_changes(vec![(start+1,VelocityChange::Impulse(impulse))]);
+    for tick in start+1..=transition {
+        assert!(bot.step_combat_motion(tick,&settings,&mut floor));
+    }
+    assert!(bot.position[1]>0.5,"low gravity must carry the recipient above ground");
+    assert!(bot.velocity[1]>5.9,"suspension must use its authored gravity");
+    bot.track_movement_modifiers(transition,&modifier(gravity["slam"].as_f64().unwrap()));
+    assert_eq!(bot.movement(transition+1).gravity,settings.gravity_scale*4.0);
+    for tick in transition+1..=expire {
+        bot.step_combat_motion(tick,&settings,&mut floor);
+    }
+    assert!(bot.velocity[1]<0.0||bot.position[1]==0.0,"the next gravity phase must return the recipient");
+    bot.track_movement_modifiers(expire,&Default::default());
+    assert_eq!(bot.movement(expire+1).gravity,settings.gravity_scale);
+    assert_eq!(bot.respawned(BOT_ENTITY+1,expire+2).movement(expire+2).gravity,settings.gravity_scale);
+}
+
+
+#[test]
+fn npc_walk_paths_obey_authored_throttles_and_resume_after_retirement() {
+    use crate::mover_modifiers::{Modifier,ModifierKey,Operation};
+    let fixture:serde_json::Value=serde_json::from_str(include_str!(
+        "../../fixtures/behavior/npc-authored-throttle-v1.json")).unwrap();
+    let input=&fixture["input"];
+    let target=serde_json::from_value(input["target"].clone()).unwrap();
+    let active:std::collections::BTreeMap<_,_>=input["throttles"].as_array().unwrap().iter().enumerate().map(|(slot,row)|
+        (ModifierKey{instance:1,state:2,slot},Modifier{index:row["index"].as_u64().unwrap() as u8,
+            operation:match row["operation"].as_str().unwrap(){"Set"=>Operation::Set,"Multiply"=>Operation::Multiply,_=>unreachable!()},
+            value:row["value"].as_f64().unwrap(),priority:row["priority"].as_f64().unwrap()})).collect();
+    let patrol=PatrolScript::load().unwrap();let settings=MoverSettings::default();
+    let mut failures=Vec::new();
+    for path in ["patrol","brake_slide","native_ai_walk"] {
+        let mut bot=tests::walker(target);
+        bot.keys=path=="patrol";bot.target=Some(target);bot.pace=bot.walk.speed;
+        bot.last_tick=Some(0);bot.wait=100.;
+        bot.attach_collision(&settings,Arc::new(ContactWorld::new(Vec::new()).unwrap()),0x18,|_,_,_,_|Some(0.));
+        let advance=|bot:&mut Bot,frame| {
+            if path=="native_ai_walk" {bot.follow_walk_request(frame,target,4.5,|start|PathQuery::Found(vec![start,target]));}
+            else {bot.step(frame,&patrol,|_,_,_,_|Some(0.)).unwrap();}
+        };
+        advance(&mut bot,1);let moving=bot.position;
+        assert!(moving[2]>0.,"movement prerequisite {path}: {:?}",bot.position);
+        bot.track_movement_modifiers(1,&active);advance(&mut bot,2);let blocked=bot.position;
+        if blocked!=moving {failures.push(format!("{path} moved from{moving:?} to{blocked:?} despite native zero throttles"));}
+        assert!(!bot.is_stunned(2),"native input modifiers must not be replaced by an888-derived stun timer");
+        bot.track_movement_modifiers(2,&Default::default());advance(&mut bot,3);
+        assert!(bot.position[2]>blocked[2],"{path} must resume after native modifier retirement: {:?}",bot.position);
+        assert!(planar_distance(bot.position,blocked)<0.2,"recovery must not catch up paused movement");
+    }
+    let mut forced=tests::walker(target);
+    forced.attach_collision(&settings,Arc::new(ContactWorld::new(Vec::new()).unwrap()),0x18,|_,_,_,_|Some(0.));
+    forced.track_movement_modifiers(0,&active);
+    forced.follow_script_move(1,[0.,0.,2.],4.5);
+    assert!(forced.position[2]>0.,"authored forced body drives must survive input suppression");
+    let mut impulse=tests::walker(target);
+    impulse.attach_collision(&settings,Arc::new(ContactWorld::new(Vec::new()).unwrap()),0x18,|_,_,_,_|Some(0.));
+    impulse.track_movement_modifiers(0,&active);
+    impulse.queue_velocity_changes(vec![(1,VelocityChange::Impulse([4.,1.,0.]))]);
+    assert!(impulse.step_combat_motion(1,&settings,&mut |_,_,_,_|Some(0.)));
+    assert!(impulse.position[0]>0.,"input suppression must not cancel an external impulse");
+    assert!(failures.is_empty(),"ordinary NPC locomotion bypasses authored throttles: {failures:?}");
 }

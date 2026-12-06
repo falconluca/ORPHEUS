@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "case_id": "npc-authored-throttle.native-shape.synthetic.v1",
+  "evidence": "synthetic-native",
+  "target_build": 104319,
+  "native_contract": {
+    "graph_224e": "STU_316CFEF2 modifiers at native224E slots17/18/19; generic mover C33960 separates forward/back/lateral. Control stack888 is not a stun timer.",
+    "scope": "Synthetic NPC route and frame schedule, separate from original-client acceptance."
+  },
+  "input": {
+    "target": [
+      0,
+      0,
+      30
+    ],
+    "speed": 4.5,
+    "activation_frame": 1,
+    "retire_frame": 2,
+    "throttles": [
+      {
+        "index": 17,
+        "operation": "Set",
+        "value": 0,
+        "priority": 99
+      },
+      {
+        "index": 18,
+        "operation": "Multiply",
+        "value": 0,
+        "priority": 99
+      },
+      {
+        "index": 19,
+        "operation": "Multiply",
+        "value": 0,
+        "priority": 99
+      }
+    ]
+  },
+  "expected": {
+    "movement_paths": [
+      "patrol",
+      "brake_slide",
+      "native_ai_walk"
+    ],
+    "blocked_displacement": 0,
+    "recovers_after_retirement": true,
+    "forced_drive_and_impulse_are_not_input_throttles": true
+  }
+}

@@ -1,0 +1,563 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.root-teleport-authored-end-and-rearm.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic",
+    "native_duration_field": "m_2B98273A",
+    "native_end_clock_field": "m_0007BF47",
+    "clock_unit": "milliseconds",
+    "client_acceptance": false,
+    "scope": "Root positive-duration teleports expire and rearm. Container-owned lifecycle remains on its prior path; no hero or graph gates."
+  },
+  "bundle": {
+    "version": 1,
+    "graphs": [
+      {
+        "index": 38145,
+        "items": 3,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntry",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "links": [
+                  [
+                    1,
+                    "m_inPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": false
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_value": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 8,
+                  "Y": 2,
+                  "Z": 9
+                }
+              },
+              "m_outPlug": {
+                "links": [
+                  [
+                    2,
+                    "m_beginPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": true
+            }
+          },
+          {
+            "pos": 2,
+            "class": "STU_746F8777",
+            "uid": 2,
+            "rid": 2,
+            "remote": 0,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_0B1AA8CA": null,
+              "m_AF774F7D": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_onFinishedPlug": {
+                "links": [],
+                "$": "Plug"
+              },
+              "m_2B98273A": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.4
+              },
+              "m_2BBEEAB8": true,
+              "m_ADEB6E05": false
+            }
+          }
+        ],
+        "states": [
+          2
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [
+          2
+        ],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 4,
+          "m_remoteSyncNodesBitCount": 4,
+          "m_syncVarsBitCount": 4
+        }
+      },
+      {
+        "index": 38146,
+        "items": 10,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntry",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "links": [
+                  [
+                    1,
+                    "m_inPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": false
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_value": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 8,
+                  "Y": 2,
+                  "Z": 9
+                }
+              },
+              "m_outPlug": {
+                "links": [
+                  [
+                    9,
+                    "m_beginPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": true
+            }
+          },
+          {
+            "pos": 9,
+            "class": "STU_746F8777",
+            "uid": 9,
+            "rid": 9,
+            "remote": 0,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_0B1AA8CA": null,
+              "m_AF774F7D": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_onFinishedPlug": {
+                "links": [],
+                "$": "Plug"
+              },
+              "m_2B98273A": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.2
+              },
+              "m_2BBEEAB8": true,
+              "m_ADEB6E05": false
+            }
+          }
+        ],
+        "states": [
+          9
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [
+          9
+        ],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 4,
+          "m_remoteSyncNodesBitCount": 4,
+          "m_syncVarsBitCount": 4
+        }
+      },
+      {
+        "index": 38147,
+        "items": 4,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntry",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "links": [
+                  [
+                    2,
+                    "m_inPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": false
+            }
+          },
+          {
+            "pos": 2,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_value": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 8,
+                  "Y": 2,
+                  "Z": 9
+                }
+              },
+              "m_outPlug": {
+                "links": [
+                  [
+                    3,
+                    "m_beginPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": true
+            }
+          },
+          {
+            "pos": 3,
+            "class": "STU_746F8777",
+            "uid": 3,
+            "rid": 3,
+            "remote": 0,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_0B1AA8CA": {
+                "item": 1
+              },
+              "m_AF774F7D": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_onFinishedPlug": {
+                "links": [],
+                "$": "Plug"
+              },
+              "m_2B98273A": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.2
+              },
+              "m_2BBEEAB8": true,
+              "m_ADEB6E05": false
+            }
+          }
+        ],
+        "states": [
+          3
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [
+          3
+        ],
+        "sync_vars": [],
+        "containers": {
+          "1": {
+            "class": "STUGraphContainer",
+            "links": []
+          }
+        },
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 4,
+          "m_remoteSyncNodesBitCount": 4,
+          "m_syncVarsBitCount": 4
+        }
+      },
+      {
+        "index": 38148,
+        "items": 6,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntry",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "links": [
+                  [
+                    1,
+                    "m_inPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": false
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptActionSetVar",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_value": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 8,
+                  "Y": 2,
+                  "Z": 9
+                }
+              },
+              "m_outPlug": {
+                "links": [
+                  [
+                    5,
+                    "m_beginPlug"
+                  ]
+                ],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": false,
+              "m_ADEB6E05": true
+            }
+          },
+          {
+            "pos": 5,
+            "class": "STU_746F8777",
+            "uid": 5,
+            "rid": 5,
+            "remote": 0,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_0B1AA8CA": null,
+              "m_AF774F7D": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 501,
+                "m_60DB8F99": 0
+              },
+              "m_onFinishedPlug": {
+                "links": [],
+                "$": "Plug"
+              },
+              "m_2BBEEAB8": true,
+              "m_ADEB6E05": false
+            }
+          }
+        ],
+        "states": [
+          5
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [
+          5
+        ],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 4,
+          "m_remoteSyncNodesBitCount": 4,
+          "m_syncVarsBitCount": 4
+        }
+      }
+    ],
+    "bodies": {},
+    "missing": []
+  },
+  "cases": [
+    {
+      "graph": 38145,
+      "position": 2,
+      "duration_seconds": 0.4,
+      "scoped": false,
+      "managed_root": true,
+      "end_ms": 400
+    },
+    {
+      "graph": 38146,
+      "position": 9,
+      "duration_seconds": 0.2,
+      "scoped": false,
+      "managed_root": true,
+      "end_ms": 200
+    },
+    {
+      "graph": 38147,
+      "position": 3,
+      "duration_seconds": 0.2,
+      "scoped": true,
+      "managed_root": false,
+      "end_ms": null
+    },
+    {
+      "graph": 38148,
+      "position": 5,
+      "duration_seconds": null,
+      "scoped": false,
+      "managed_root": false,
+      "end_ms": null
+    }
+  ],
+  "second_destination": [
+    16,
+    3,
+    -7
+  ],
+  "scoped_golden": {
+    "active": true,
+    "activation": 1,
+    "start_ms": 0,
+    "end_ms": null,
+    "teleports": 1,
+    "payload": {}
+  },
+  "codec": {
+    "classes": {
+      "746F8777": {
+        "name": "STU_746F8777",
+        "codec": "two_vectors+s64",
+        "stec": false,
+        "status": "VERIFIED",
+        "layout": [
+          {
+            "op": "bits",
+            "n": 64,
+            "f": "m_0007BF47"
+          },
+          {
+            "op": "bits",
+            "n": 1,
+            "f": "a"
+          },
+          {
+            "op": "bits",
+            "n": 1,
+            "f": "b"
+          },
+          {
+            "op": "if",
+            "c": "b",
+            "then": [
+              {
+                "op": "repeat",
+                "count": 6,
+                "f": "v",
+                "body": [
+                  {
+                    "op": "f32",
+                    "f": "x"
+                  }
+                ]
+              }
+            ],
+            "else": []
+          }
+        ]
+      }
+    }
+  }
+}

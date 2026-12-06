@@ -19,10 +19,28 @@
       "0x02": {"character_collision": 0},
       "0x03": {"character_collision": 1}
     },
-    "modifier_slot": 22
+    "modifier_slot": 22,
+    "ally_capsule": {
+      "position": [0, 0, 0],
+      "radius": 0.625,
+      "top": 1.125,
+      "overlapping_position": [0.2, 0, 0],
+      "separated_position": [0, 1.8, 0]
+    },
+    "ally_offsets": [
+      [0.75, 0, 0],
+      [0.75, 1.25, 0],
+      [1.125, 1.25, 0],
+      [0, 1.75, 0]
+    ],
+    "elevated_enemy_capsules": {
+      "owner_feet": [0, 0, 0],
+      "blocker_origins": [[0.25, 2.25, 0], [0.75, 1.9, 0]]
+    }
   },
   "expected": {
     "disabled_blockers": 1,
-    "restored_blockers": 2
+    "restored_blockers": 2,
+    "ally_step_fractions": [0.4, 0.2, 0, 0]
   }
 }

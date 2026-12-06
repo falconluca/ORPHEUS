@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "target_build": "104319",
+  "scenario": "Practice Range first selection, acknowledged possession and sustained primary fire",
+  "hero": "D.Va",
+  "primary_body": "0x040000000000040A",
+  "possessed_body": "0x0400000000000407",
+  "body_graph": 630,
+  "weapon_graph": 1290,
+  "health_with_armour": 600,
+  "owner_component": 72
+}

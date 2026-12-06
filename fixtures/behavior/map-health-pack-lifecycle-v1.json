@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "case_id": "map-health-pack-lifecycle-v1",
+  "build": 104319,
+  "scenario": "Join a map with large and small packs, drop a placement packet, then injure a healthy tank and touch each size. Leave the area after each pickup. Check the exact cooldown boundary and the map index in each receiver's create.",
+  "small": { "heal": 75, "respawn_ms": 10000 },
+  "large": { "heal": 250, "respawn_ms": 15000 },
+  "starting_health": 100,
+  "placements": [
+    {"placeable": 50, "position": [4.0, 0.0, 2.0], "mega": false},
+    {"placeable": 72, "position": [-4.0, 0.0, 2.0], "mega": true, "modes": ["0x023000000000001E"]}
+  ]
+}

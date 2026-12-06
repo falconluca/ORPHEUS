@@ -1,0 +1,17 @@
+{
+  "build": 104319,
+  "case_id": "projectile-fuse-and-burn-v1",
+  "hero": "Ashe",
+  "definition": 9523,
+  "ability_button": 16,
+  "fuse_seconds": 2,
+  "burn_seconds": 5,
+  "burn_damage": 100,
+  "scenario": "Cast at an open stretch of the Practice Range. Put an enemy and a teammate within the blast. Observe the projectile, its burning fuse and explosion, burst damage, successive burn damage and retirement. Repeat with an early rifle shot.",
+  "presentation_contract": {
+    "single_visible_identity": "Bind fuse states and captured explosion actions to each acknowledged native projectile lease or observed projectile alias. Keep the VM actor internal.",
+    "transform": "Send authoritative position on projectile channel 2, with the same position used by explosion queries. No character movement for grenades.",
+    "lifetime": "Keep the native projectile until the authored explosion script retires, including early shots and stopped flight.",
+    "acceptance": "Headless delivery checks do not establish the original client's wick or explosion rendering."
+  }
+}

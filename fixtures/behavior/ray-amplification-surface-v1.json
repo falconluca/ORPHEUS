@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "case_id": "ray.authored-amplification-surface.v1",
+  "target_build": 104319,
+  "evidence": "synthetic-rust; native104319 D275A0 and authored receiver/graph metadata",
+  "scope": "Shared ray/projectile crossing, authored modifiers and credited assistance, including actor/barrier hits and Ana timer provenance. Rendering and original-client UI remain manual.",
+  "surface": {
+    "definition": "0x0400000000007110",
+    "graph": 28944,
+    "query": "00000000010B.097",
+    "position": [
+      0,
+      0,
+      5
+    ],
+    "yaw": 0,
+    "default_flags": 0,
+    "triangles": [
+      [
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          2,
+          3,
+          0
+        ]
+      ],
+      [
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          2,
+          3,
+          0
+        ],
+        [
+          -2,
+          3,
+          0
+        ]
+      ]
+    ]
+  },
+  "modifiers": {
+    "damage_stat": "0x0D80000000000317",
+    "heal_stat": "0x0D80000000000319",
+    "additive_value": 1,
+    "excluded_tags": [
+      "0x0D80000000003FCE",
+      "0x0D800000000054AA"
+    ]
+  },
+  "input": {
+    "source_position": [
+      0,
+      0,
+      0
+    ],
+    "target_position": [
+      0,
+      0,
+      10
+    ],
+    "origin": [
+      0,
+      1,
+      0
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "base_amount": 20,
+    "loadout": "0x0B90000000007110"
+  },
+  "cases": [
+    {
+      "name": "allied_surface_before_target",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 40
+    },
+    {
+      "name": "outside_panel",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 3,
+      "amount": 20
+    },
+    {
+      "name": "enemy_surface",
+      "surface_team": 1,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 20
+    },
+    {
+      "name": "target_before_surface",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 15,
+      "side": 0,
+      "amount": 20
+    },
+    {
+      "name": "after_surface_retirement",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 20,
+      "retire": true
+    },
+    {
+      "name": "ordinary_receiver_without_modifier",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 20,
+      "no_modifiers": true
+    },
+    {
+      "name": "unboostable_damage_tag",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 20,
+      "tag": "0x0D80000000003FCE"
+    },
+    {
+      "name": "excluded_matrix_tag",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 20,
+      "tag": "0x0D800000000054AA"
+    },
+    {
+      "name": "healing_through_surface",
+      "surface_team": 0,
+      "target_team": 0,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 40,
+      "healing": true
+    },
+    {
+      "name": "healing_outside_surface",
+      "surface_team": 0,
+      "target_team": 0,
+      "surface_z": 5,
+      "side": 3,
+      "amount": 20,
+      "healing": true
+    },
+    {
+      "name": "world_blocks_before_target",
+      "surface_team": 0,
+      "target_team": 1,
+      "surface_z": 5,
+      "side": 0,
+      "amount": 0,
+      "wall_z": 7
+    }
+  ],
+  "projectile_controls": [
+    "retain_after_crossing",
+    "same_receiver_deduplicated",
+    "target_before_crossing",
+    "per_segment_bounce_path",
+    "surface_removed_after_boost",
+    "loadout_unchanged"
+  ],
+  "prepared_104319": {
+    "definition": "0x0400000000002B50",
+    "cast_graph": 6402,
+    "cast_node": 54,
+    "lifetime_graph": 6409,
+    "receiver_resource": "000000000051.098",
+    "receiver_query": "00000000010B.097",
+    "mod_nodes": [
+      12,
+      9
+    ],
+    "additive_value": 1,
+    "excluded_tags": [
+      "0x0D80000000003FCE",
+      "0x0D800000000054AA"
+    ]
+  },
+  "attribution": {
+    "source_parameter": "0x03E7",
+    "weapon_parameter": "0x03E6",
+    "synthetic_source": 3221770512,
+    "loadout": "0x0B90000000007110",
+    "killer": 42,
+    "sources_input": [
+      42,
+      0,
+      43,
+      43,
+      44
+    ],
+    "sources_expected": [
+      43,
+      44
+    ]
+  },
+  "native_modifier_arrays": {
+    "required_any": "m_F60AA143",
+    "excluded_any": "m_5CFFCBAE",
+    "append": "m_029060AC",
+    "source": "m_F7872851"
+  },
+  "barrier_controls": [
+    {
+      "surface_z": 5,
+      "barrier_z": 3,
+      "base": 20,
+      "expected": 20
+    },
+    {
+      "surface_z": 5,
+      "barrier_z": 8,
+      "base": 20,
+      "expected": 40
+    }
+  ],
+  "ana_control": {
+    "base": 75,
+    "amplified": 150,
+    "instant_fraction": 0.25,
+    "timer_ticks": 37,
+    "instant": 37.5,
+    "timer_total": 112.5,
+    "preserve_weapon": true,
+    "preserve_boost_sources": true
+  }
+}

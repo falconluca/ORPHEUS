@@ -9,12 +9,13 @@ use crate::{
     game_content::GameMap,
     game_instance::FREE_FOR_ALL_TEAM,
     game_stats::GMP_STATS,
-    script_graph::GraphStore,
+    pvp_mode::MatchPhase,
+    script_graph::{Graph, GraphStore, asset_guid},
     script_init::{Snapshot, StateKind},
     script_wire::{self, Instance, Layout, Variables},
     world::{
-        Component, ComponentValue, Create, EntityUpdate, GAME_MODE_ENTITY, Operation, PLAYER_PATH,
-        SkinTheme, WITH_PARTICIPANT, WITH_SCALE, WITH_TRANSFORM, health,
+        Component, ComponentValue, Create, EQUIPPED_COSMETICS, EntityUpdate, GAME_MODE_ENTITY,
+        Operation, PLAYER_PATH, SkinTheme, WITH_PARTICIPANT, WITH_SCALE, WITH_TRANSFORM, health,
     },
 };
 
@@ -26,6 +27,9 @@ pub(crate) const HERO_BIT: u64 = 0x1;
 pub(crate) const DEAD_BIT: u64 = 0x10;
 const MODE_UI: u32 = 0x0cb6;
 const MODE_UI_STATE: usize = 21;
+const MODE_PHASE_RECEIVER: u32 = 0x0cbb;
+const MODE_WAIT_HUD: u32 = 0x1feb;
+const MODE_COUNTDOWN: u32 = 1303;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Possession {
@@ -35,6 +39,12 @@ pub struct Possession {
 }
 
 impl Possession {
+    pub(crate) const CLEARED: Self = Self {
+        body: 0,
+        hero: 0,
+        skin: Some(0),
+    };
+
     pub fn components(self) -> [Component; 2] {
         [
             fields(44, vec![Some(ComponentValue::Entity(self.body)); 3]),
@@ -58,7 +68,7 @@ pub struct PlayerAppearance<'a> {
     pub card: &'a PlayerCard,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PlayerCard {
     pub account: [u64; 2],
     pub battle_tag: String,
@@ -67,6 +77,36 @@ pub struct PlayerCard {
     pub ranked: Option<(i16, i16, i8)>,
     pub role: Option<i8>,
     pub skins: HashMap<u64, SkinTheme>,
+    pub(crate) wheel_cosmetics: HashMap<u64, WheelCosmetics>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WheelCosmetics {
+    pub sprays: [u64; 4],
+    pub emotes: [u64; 4],
+    pub emote_aliases: [u64; 4],
+    pub emote_blend_trees: [u64; 4],
+    pub voice_effects: [u64; 4],
+}
+
+impl PlayerCard {
+    pub(crate) fn possession_components(&self, possession: Possession) -> Vec<Component> {
+        let mut components = possession.components().to_vec();
+        if !self.wheel_cosmetics.is_empty() {
+            let loadout = self
+                .wheel_cosmetics
+                .get(&possession.hero)
+                .copied()
+                .unwrap_or_default();
+            let slots = |guids: [u64; 4]| guids.map(|guid| Some(ComponentValue::Id(guid)));
+            let mut values = slots(loadout.sprays).to_vec();
+            // Field four is outside the four spray and four emote slots.
+            values.push(None);
+            values.extend(slots(loadout.emotes));
+            components.push(fields(EQUIPPED_COSMETICS, values));
+        }
+        components
+    }
 }
 
 pub fn player_create(
@@ -77,7 +117,7 @@ pub fn player_create(
 ) -> io::Result<EntityUpdate> {
     use ComponentValue::*;
     let card = player.card;
-    let team = if map.free_for_all {
+    let team = if map.free_for_all && player.team != crate::room_primitives::SPECTATOR_TEAM {
         FREE_FOR_ALL_TEAM
     } else {
         player.team
@@ -114,7 +154,7 @@ pub fn player_create(
         ),
     ];
     if let Some(possession) = possession {
-        components.extend(possession.components());
+        components.extend(card.possession_components(possession));
     }
     if let Some(board) = owner_board {
         if board.index != GMP_STATS {
@@ -127,22 +167,60 @@ pub fn player_create(
     Ok(create(player.entity, definition))
 }
 
-pub fn mode_create(mode: u64) -> EntityUpdate {
+pub(crate) fn player_seat_update(
+    entity: u32,
+    team: u8,
+    slot: i8,
+    free_for_all: bool,
+    clear_possession: bool,
+) -> io::Result<EntityUpdate> {
+    use ComponentValue::*;
+    let wire_team = if free_for_all && team != crate::room_primitives::SPECTATOR_TEAM {
+        FREE_FOR_ALL_TEAM
+    } else {
+        team
+    };
+    let mut components = vec![
+        fields(26, vec![Some(Id(PLAYER_FILTER | team_bit(wire_team)?))]),
+        fields(
+            74,
+            vec![None, None, Some(I8(slot)), None, None, None, None, None],
+        ),
+    ];
+    if clear_possession {
+        components.extend(Possession::CLEARED.components());
+    }
+    Ok(EntityUpdate {
+        entity,
+        operation: Some(Operation::Update(components)),
+        ..Default::default()
+    })
+}
+
+pub fn mode_create(mode: u64, preset: u64) -> EntityUpdate {
     create(
         GAME_MODE_ENTITY,
         Create::new(
             GAME_MODE_DEFINITION,
-            vec![fields(114, vec![None, Some(ComponentValue::Id(mode))])],
+            vec![fields(
+                114,
+                vec![
+                    None,
+                    Some(ComponentValue::Id(mode)),
+                    (preset != 0).then_some(ComponentValue::Id(preset)),
+                ],
+            )],
         ),
     )
 }
 
 pub(crate) fn bot_filter_component(team: u8, dead: bool) -> io::Result<Component> {
-    let mut bits = HERO_BIT | team_bit(team)?;
-    if dead {
-        bits |= DEAD_BIT;
-    }
-    Ok(fields(26, vec![Some(ComponentValue::Id(bits))]))
+    team_filter_component(team, HERO_BIT | if dead { DEAD_BIT } else { 0 })
+}
+
+pub(crate) fn team_filter_component(team: u8, actor_flags: u64) -> io::Result<Component> {
+    let filter = team_bit(team)? | actor_flags;
+    Ok(fields(26, vec![Some(ComponentValue::Id(filter))]))
 }
 
 /// The match freezes each bot's pose and pools when it queues the create.
@@ -217,7 +295,7 @@ pub fn initial_world<'a>(
         ..EntityUpdate::default()
     }));
     updates.push(player_create(map, player, None, Some(board))?);
-    updates.push(mode_create(map.mode_guid));
+    updates.push(mode_create(map.mode_guid, map.preset_guid));
     for bot in bots {
         updates.push(bot_create(bot, None)?);
     }
@@ -229,6 +307,229 @@ pub fn mode_ui(graphs: &GraphStore, variables: &Variables) -> io::Result<BitWrit
     mode_presentation(graphs, variables, None)
 }
 
+pub(crate) const MATCH_ELAPSED_VAR: u32 = 2499;
+const MODE_UI_GUID: u64 = 0x0580_0000_0000_0cb6;
+const MSG_SCOREBOARD_ENABLE: u64 = 0x0240_0000_0000_06df;
+const MSG_PHASE_WAITING: u64 = 0x0240_0000_0000_0692;
+const MSG_PHASE_ASSEMBLE: u64 = 0x0240_0000_0000_0700;
+const MSG_PHASE_SETUP: u64 = 0x0240_0000_0000_0701;
+const MSG_PHASE_ACTIVE: u64 = 0x0240_0000_0000_0694;
+const MSG_PHASE_COMPLETE: u64 = 0x0240_0000_0000_0695;
+
+enum ModeUiChain {
+    Direct {
+        host_state: u16,
+        client_only: bool,
+    },
+    Wrapped {
+        wrapper_state: u16,
+        wrapper_client_only: bool,
+        wrapper_graph: u32,
+        host_state: u16,
+        host_client_only: bool,
+    },
+}
+
+fn phase_message(phase: crate::pvp_mode::MatchPhase) -> u64 {
+    use crate::pvp_mode::MatchPhase;
+    match phase {
+        MatchPhase::Waiting => MSG_PHASE_WAITING,
+        MatchPhase::Assemble => MSG_PHASE_ASSEMBLE,
+        MatchPhase::Setup => MSG_PHASE_SETUP,
+        MatchPhase::Active | MatchPhase::Unlock => MSG_PHASE_ACTIVE,
+        MatchPhase::Complete | MatchPhase::RoundEnd => MSG_PHASE_COMPLETE,
+    }
+}
+
+fn remote_message_slot(graph: &crate::script_graph::Graph, message: u64) -> Option<usize> {
+    graph
+        .remote_positions()
+        .iter()
+        .enumerate()
+        .find_map(|(slot, &pos)| {
+            let node = graph.node(pos)?;
+            (node.class == "STU_38EE1100"
+                && node
+                    .field("m_gameMessage.m_gameMessage")
+                    .and_then(crate::script_graph::asset_guid)
+                    == Some(message))
+            .then_some(slot)
+        })
+}
+
+fn enable_remote_message(
+    instance: &mut Instance,
+    graph: &crate::script_graph::Graph,
+    message: u64,
+) -> io::Result<bool> {
+    let Some(slot) = remote_message_slot(graph, message) else {
+        return Ok(false);
+    };
+    let mut bits = BitWriter::new();
+    // Verified STU_38EE1100 remote-full record: X=1, A=1, optional integer absent (0).
+    bits.bits(3, 3).map_err(invalid)?;
+    instance.states.insert(slot, bits);
+    Ok(true)
+}
+
+fn subscript_graph_guid(node: &crate::script_graph::Node) -> Option<u64> {
+    if node.class != "STU_37D754C8" {
+        return None;
+    }
+    node.field("m_36F7B64C.m_36F7B64C.m_C974E369.m_graph")
+        .and_then(serde_json::Value::as_str)
+        .and_then(crate::accounts::parse_guid)
+}
+
+fn direct_mode_ui_host(graph: &crate::script_graph::Graph) -> Option<(u16, bool)> {
+    graph.nodes.iter().find_map(|node| {
+        (subscript_graph_guid(node) == Some(MODE_UI_GUID))
+            .then_some(node.state.map(|state| (state, node.client_only)))
+            .flatten()
+    })
+}
+
+fn mode_ui_chain(graphs: &GraphStore, graph: &crate::script_graph::Graph) -> Option<ModeUiChain> {
+    if let Some((host_state, client_only)) = direct_mode_ui_host(graph) {
+        return Some(ModeUiChain::Direct {
+            host_state,
+            client_only,
+        });
+    }
+    graph.nodes.iter().find_map(|node| {
+        let state = node.state?;
+        let guid = subscript_graph_guid(node)?;
+        if guid >> 48 != 0x0580 {
+            return None;
+        }
+        let child_index = (guid & 0xffff_ffff) as u32;
+        let child = graphs.graph(child_index)?;
+        let (host_state, host_client_only) = direct_mode_ui_host(child)?;
+        Some(ModeUiChain::Wrapped {
+            wrapper_state: state,
+            wrapper_client_only: node.client_only,
+            wrapper_graph: child_index,
+            host_state,
+            host_client_only,
+        })
+    })
+}
+
+fn mode_instances_for_mode(
+    graphs: &GraphStore,
+    mode_guid: u64,
+    phase: Option<crate::pvp_mode::MatchPhase>,
+    encounter: Option<u32>,
+) -> io::Result<Vec<Instance>> {
+    if encounter.is_some() {
+        return mode_instances(graphs, encounter);
+    }
+    let Some(mode_graph) = graphs
+        .mode_scripts(mode_guid)
+        .and_then(|scripts| scripts.graph)
+        .and_then(|index| graphs.graph(index))
+    else {
+        return mode_instances(graphs, None);
+    };
+    let Some(chain) = mode_ui_chain(graphs, mode_graph) else {
+        return mode_instances(graphs, None);
+    };
+    let Some(ui_graph) = graphs.graph(MODE_UI) else {
+        return mode_instances(graphs, None);
+    };
+    match chain {
+        ModeUiChain::Direct {
+            host_state,
+            client_only: false,
+        } => {
+            if remote_message_slot(mode_graph, MSG_SCOREBOARD_ENABLE).is_none() {
+                return mode_instances(graphs, None);
+            }
+            let mut root = Instance::new(1, Layout::try_from(mode_graph).map_err(invalid)?, None);
+            enable_remote_message(&mut root, mode_graph, MSG_SCOREBOARD_ENABLE)?;
+            if let Some(phase) = phase {
+                let _ = enable_remote_message(&mut root, mode_graph, phase_message(phase))?;
+            }
+            // When 0CB6 is nested under the mode graph, its own remote state stays off.
+            let ui = Instance::new(
+                2,
+                Layout::try_from(ui_graph).map_err(invalid)?,
+                Some((1, host_state)),
+            );
+            Ok(vec![root, ui])
+        }
+        ModeUiChain::Direct {
+            client_only: true, ..
+        }
+        | ModeUiChain::Wrapped {
+            wrapper_client_only: true,
+            ..
+        } => {
+            if remote_message_slot(mode_graph, MSG_SCOREBOARD_ENABLE).is_none() {
+                return mode_instances(graphs, None);
+            }
+            let mut root = Instance::new(1, Layout::try_from(mode_graph).map_err(invalid)?, None);
+            enable_remote_message(&mut root, mode_graph, MSG_SCOREBOARD_ENABLE)?;
+            // Client-wrapped objective graphs (e.g. 0F4A -> 1FEB, 0EC2 -> 1FEE) expect
+            // an active phase message so the objective header binds its authored label
+            // instead of showing "UNSPECIFIED 0.0".
+            let desired_phase = phase.unwrap_or(crate::pvp_mode::MatchPhase::Assemble);
+            if !enable_remote_message(&mut root, mode_graph, phase_message(desired_phase))? {
+                let _ = enable_remote_message(&mut root, mode_graph, MSG_PHASE_ASSEMBLE)?;
+            }
+            Ok(vec![root])
+        }
+        ModeUiChain::Wrapped {
+            wrapper_state,
+            wrapper_client_only: false,
+            wrapper_graph,
+            host_state,
+            host_client_only,
+        } => {
+            let Some(wrapper) = graphs.graph(wrapper_graph) else {
+                return mode_instances(graphs, None);
+            };
+            let has_root_board = remote_message_slot(mode_graph, MSG_SCOREBOARD_ENABLE).is_some();
+            let has_wrapper_board = remote_message_slot(wrapper, MSG_SCOREBOARD_ENABLE).is_some();
+            if !has_root_board && !has_wrapper_board {
+                return mode_instances(graphs, None);
+            }
+            let mut root = Instance::new(1, Layout::try_from(mode_graph).map_err(invalid)?, None);
+            if has_root_board {
+                enable_remote_message(&mut root, mode_graph, MSG_SCOREBOARD_ENABLE)?;
+            }
+            let mut mid = Instance::new(
+                2,
+                Layout::try_from(wrapper).map_err(invalid)?,
+                Some((1, wrapper_state)),
+            );
+            if has_wrapper_board {
+                enable_remote_message(&mut mid, wrapper, MSG_SCOREBOARD_ENABLE)?;
+            }
+            let mut instances = vec![root, mid];
+            if !host_client_only {
+                instances.push(Instance::new(
+                    3,
+                    Layout::try_from(ui_graph).map_err(invalid)?,
+                    Some((2, host_state)),
+                ));
+            }
+            Ok(instances)
+        }
+    }
+}
+
+pub(crate) fn mode_presentation_for_mode(
+    graphs: &GraphStore,
+    mode_guid: u64,
+    phase: Option<crate::pvp_mode::MatchPhase>,
+    variables: &Variables,
+    encounter: Option<u32>,
+) -> io::Result<BitWriter> {
+    let instances = mode_instances_for_mode(graphs, mode_guid, phase, encounter)?;
+    script_wire::remote_full(&instances, variables).map_err(invalid)
+}
+
 pub(crate) fn mode_presentation(
     graphs: &GraphStore,
     variables: &Variables,
@@ -236,6 +537,134 @@ pub(crate) fn mode_presentation(
 ) -> io::Result<BitWriter> {
     let instances = mode_instances(graphs, encounter)?;
     script_wire::remote_full(&instances, variables).map_err(invalid)
+}
+
+pub(crate) fn custom_mode_presentation(
+    graphs: &GraphStore,
+    mode: u64,
+    variables: &Variables,
+    phase: MatchPhase,
+    seconds: u32,
+) -> io::Result<BitWriter> {
+    use script_wire::Value;
+    let mut instances = mode_instances(graphs, None)?;
+    let mut values = variables.clone();
+    values.insert(MODE_COUNTDOWN, Value::Float(f64::from(seconds)));
+    values.insert(19529, Value::Bool(phase == MatchPhase::Waiting));
+    values.insert(19528, Value::Bool(phase == MatchPhase::Assemble));
+
+    let phase_message = match phase {
+        MatchPhase::Waiting => Some((0x0700, 11, 12, 51)),
+        MatchPhase::Assemble => Some((0x0692, 5, 1, 52)),
+        MatchPhase::Setup => Some((0x0701, 9, 10, 53)),
+        MatchPhase::Active => Some((0x0694, 4, 2, 54)),
+        _ => None,
+    };
+    if let Some((message, listener, for_code, stack)) = phase_message {
+        let message = 0x0240_0000_0000_0000 | message;
+        let sender = |graph: &Graph| {
+            graph.remote_positions().iter().find_map(|&pos| {
+                let node = graph.node(pos)?;
+                if node.class != "STU_38EE1100"
+                    || node
+                        .field("m_gameMessage.m_gameMessage")
+                        .and_then(asset_guid)
+                        != Some(message)
+                {
+                    return None;
+                }
+                node.state
+            })
+        };
+        // The shared custom-game waiting and assembly UX is also used for
+        // maps whose selected mode has no authored phase publisher.
+        let authored = graphs.mode_scripts(mode).and_then(|mode| mode.graph);
+        let candidate = authored.and_then(|id| graphs.graph(id));
+        let phase_sender = candidate
+            .and_then(|graph| sender(graph).map(|state| (graph, state)))
+            .or_else(|| {
+                matches!(phase, MatchPhase::Waiting | MatchPhase::Assemble)
+                    .then(|| graphs.graph(0x0f4a))
+                    .flatten()
+                    .and_then(|graph| sender(graph).map(|state| (graph, state)))
+            });
+        if let Some((graph, state)) = phase_sender {
+            let mut instance = Instance::new(2, Layout::try_from(graph).map_err(invalid)?, None);
+            activate_mode_state(&mut instance, graph, usize::from(state), false)?;
+            instances.push(instance);
+            let graph = graphs
+                .graph(MODE_PHASE_RECEIVER)
+                .ok_or_else(|| invalid("missing 0CBB"))?;
+            let mut receiver = Instance::new(3, Layout::try_from(graph).map_err(invalid)?, None);
+            activate_mode_state(&mut receiver, graph, listener, true)?;
+            for state in [for_code, stack] {
+                // These children can run locally after the listener receives
+                // its provider. Only the remote children have wire slots.
+                if graph
+                    .state(state)
+                    .is_some_and(|node| graph.remote_positions().contains(&node.pos))
+                {
+                    activate_mode_state(&mut receiver, graph, state, false)?;
+                }
+            }
+            instances.push(receiver);
+        }
+    }
+    if phase == MatchPhase::Waiting {
+        let graph = graphs
+            .graph(MODE_WAIT_HUD)
+            .ok_or_else(|| invalid("missing 1FEB"))?;
+        let mut hud = Instance::new(4, Layout::try_from(graph).map_err(invalid)?, None);
+        hud.variables
+            .insert(1923, Value::Asset(0x0de0_0000_0000_0105));
+        hud.variables.insert(19529, Value::Bool(true));
+        activate_mode_state(&mut hud, graph, 16, false)?;
+        instances.push(hud);
+    }
+    script_wire::remote_full(&instances, &values).map_err(invalid)
+}
+
+fn activate_mode_state(
+    instance: &mut Instance,
+    graph: &Graph,
+    state: usize,
+    stacked: bool,
+) -> io::Result<()> {
+    let node = graph
+        .state(state)
+        .ok_or_else(|| invalid("missing mode phase state"))?;
+    let slot = graph
+        .remote_positions()
+        .iter()
+        .position(|&pos| pos == node.pos)
+        .ok_or_else(|| invalid("missing mode phase state wire slot"))?;
+    let mut bits = BitWriter::new();
+    bits.bits(3, 2).map_err(invalid)?; // X and A
+    match node.class.as_str() {
+        "STU_38EE1100" => bits.bit(false), // No reply handle.
+        "STUStatescriptStateGameMessageEntry" => bits.bit(stacked),
+        "STUStatescriptStateUXPresenter" | "STU_CD46AF93" | "STUStatescriptStateStack" => {}
+        _ => return Err(invalid("unexpected mode phase state class")),
+    }
+    instance.states.insert(slot, bits);
+    Ok(())
+}
+
+pub(crate) fn custom_countdown_delta(seconds: u32) -> io::Result<BitWriter> {
+    let mut bits = BitWriter::new();
+    bits.bits(0, 2).map_err(invalid)?; // H=0
+    bits.w_u16(0); // No changed instances.
+    script_wire::variable_list(
+        &mut bits,
+        &Variables::from([(
+            MODE_COUNTDOWN,
+            script_wire::Value::Float(f64::from(seconds)),
+        )]),
+        script_wire::ValueEncoding::Compact,
+    )
+    .map_err(invalid)?;
+    bits.bits(0, 2).map_err(invalid)?; // No frame actions.
+    Ok(bits)
 }
 
 pub(crate) fn junkenstein_presentation(
@@ -256,6 +685,12 @@ fn junkenstein_presentation_instances(
         .filter(|instance| instance.parent.is_none())
         .ok_or_else(|| invalid("missing Junkenstein presentation root"))?;
     let mut instances = mode_instances(graphs, Some(root.graph))?;
+    if let (Some(root_graph), Some(root_wire)) = (
+        graphs.graph(root.graph),
+        instances.iter_mut().find(|instance| instance.id == 2),
+    ) {
+        let _ = enable_remote_message(root_wire, root_graph, MSG_SCOREBOARD_ENABLE)?;
+    }
     // The outcome voice entries and the post-match screen manager are
     // separate children of the common HUD in the authored mode tree.
     let mut mount = |index, parent, listener| {
@@ -276,7 +711,7 @@ fn junkenstein_presentation_instances(
                         && node
                             .field("m_gameMessage.m_gameMessage")
                             .and_then(crate::script_graph::asset_guid)
-                            == Some(crate::junkenstein_messages::POST_MATCH_PHASE)
+                            == Some(crate::pve_encounter::messages::POST_MATCH_PHASE)
                 })
                 .ok_or_else(|| invalid("missing Junkenstein post-match listener"))?;
             if !instance
@@ -395,13 +830,17 @@ pub(crate) fn team_bit(team: u8) -> io::Result<u64> {
     Ok(TEAM_BIT << team)
 }
 
-/// Recover the assigned slot only from a canonical spawn team bit.
+/// Recover the assigned slot from a canonical spawn team bit (with optional HERO_BIT/DEAD_BIT).
 pub(crate) fn team_from_spawn_filter(filter: u64) -> Option<u8> {
-    let slot = filter
+    let team_bits = filter & !(HERO_BIT | DEAD_BIT);
+    if team_bits == 0 {
+        return None;
+    }
+    let slot = team_bits
         .trailing_zeros()
         .checked_sub(TEAM_BIT.trailing_zeros())?;
     let team = u8::try_from(slot).ok()?;
-    (team_bit(team).ok()? == filter).then_some(team)
+    (team_bit(team).ok()? == team_bits).then_some(team)
 }
 
 fn invalid(error: impl std::fmt::Display) -> io::Error {
@@ -607,6 +1046,83 @@ mod tests {
                 .map(|byte| format!("{byte:02x}"))
                 .collect();
             assert_eq!((frame.bit_len(), actual.as_str()), (length, expected));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the separately prepared 104319 graph bundle"]
+    fn mode_presentation_for_mode_discovers_06df_and_0cb6_dynamically() {
+        let graphs = GraphStore::load(runtime().join("game_graphs_174.json.gz")).unwrap();
+        // Practice Range (0x18): 0x13C0 instance 1 with 06DF slot 4 active + 0x0CB6 child on st 21
+        // must match the live 104319 96-bit reference capture byte-for-byte.
+        let practice = mode_presentation_for_mode(
+            &graphs,
+            0x0230_0000_0000_0018,
+            None,
+            &Variables::new(),
+            None,
+        )
+        .unwrap();
+        let hex: String = practice
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(practice.bit_len(), 96);
+        assert_eq!(hex, "08e00910b60c14a002003000");
+
+        // Direct 0CB6 child modes (Elim, CTF, Skirmish, DM, TDM, Freeze, Practice 0x5A)
+        for mode in [
+            0x0230_0000_0000_0007u64,
+            0x0230_0000_0000_0008,
+            0x0230_0000_0000_0009,
+            0x0230_0000_0000_0010,
+            0x0230_0000_0000_001d,
+            0x0230_0000_0000_001e,
+            0x0230_0000_0000_0046,
+            0x0230_0000_0000_005a,
+            0x0230_0000_0000_0070,
+        ] {
+            let instances = mode_instances_for_mode(&graphs, mode, None, None).unwrap();
+            assert_eq!(
+                instances.len(),
+                2,
+                "expected mode graph + 0CB6 for {mode:#x}"
+            );
+            assert_eq!(instances[1].layout.graph, MODE_UI as u16);
+            assert!(
+                !instances[0].states.is_empty(),
+                "expected 06DF active for {mode:#x}"
+            );
+            assert!(
+                instances[1].states.is_empty(),
+                "0CB6 remote state must stay off for {mode:#x}"
+            );
+        }
+
+        // Client-wrapped modes (Control 0x17, Assault 0x14, Escort 0x15, Hybrid 0x16)
+        for mode in [
+            0x0230_0000_0000_0014u64,
+            0x0230_0000_0000_0015,
+            0x0230_0000_0000_0016,
+            0x0230_0000_0000_0017,
+        ] {
+            let instances = mode_instances_for_mode(
+                &graphs,
+                mode,
+                Some(crate::pvp_mode::MatchPhase::Active),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                instances.len(),
+                1,
+                "expected client-wrapped root for {mode:#x}"
+            );
+            assert!(
+                instances[0].states.len() >= 2,
+                "expected 06DF + phase message active for {mode:#x}"
+            );
         }
     }
 }

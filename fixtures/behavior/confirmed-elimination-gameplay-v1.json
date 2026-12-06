@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.confirmed-elimination-gameplay.v1",
+  "target_build": 104319,
+  "scope": "Synthetic authored local listeners at two independent graph placements. Room-confirmed dead-target facts survive immediate delivery; no client/network publication is added. Native UI is separate.",
+  "input": {
+    "source": 2684354817,
+    "target": 2684355073,
+    "native_message": "0x0240000000000093",
+    "known_parameters": [
+      21,
+      145
+    ],
+    "unsupplied_parameter": 18,
+    "separate_message": "0x024000000000169F",
+    "target_filter_flags": 17,
+    "target_alive": false
+  },
+  "cases": [
+    {
+      "graph": 28993,
+      "instance": 2,
+      "var_base": 1700,
+      "exclude_mask": 0,
+      "filter_accepts": true
+    },
+    {
+      "graph": 33089,
+      "instance": 3,
+      "var_base": 2700,
+      "exclude_mask": 16,
+      "filter_accepts": false
+    }
+  ],
+  "expected": {
+    "queued_per_instance": 3,
+    "old_presentation_only_api_without_presenter": 0,
+    "unknown_parameter_listener_untouched": true,
+    "different_message_listener_untouched": true,
+    "server_only_listener_receives": true,
+    "captured_target_exists_after_live_retirement": true,
+    "self_invalid_unavailable_rejected": true
+  }
+}

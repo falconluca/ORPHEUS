@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "case_id": "dead-body-foreign-variable-v1",
+  "build": 104319,
+  "evidence": "synthetic-reference",
+  "client_acceptance": "pending",
+  "source": "Practice Range session in which B.O.B. killed training bots while Reinhardt's Charge graph (body 0x0400000000000024, graph 0x007D, BooleanSwitch states 177 and 178) read variable 2024 of its pinned target. The room answered unavailable for the dead bot and stopped the owner script. A dead body keeps its component until retirement, and a retired entity reads null (statescript-retired-entity-v1).",
+  "variable": 2024,
+  "cases": [
+    { "name": "living-running", "state": "alive", "value": true, "expected": true },
+    { "name": "dead-running", "state": "dead", "value": true, "expected": true },
+    { "name": "dead-unset", "state": "dead", "expected": null },
+    { "name": "dead-unavailable-component", "state": "dead-unavailable", "expected": null },
+    { "name": "retired", "state": "retired", "expected": null },
+    { "name": "unknown", "state": "unknown", "expected": "unavailable" }
+  ]
+}

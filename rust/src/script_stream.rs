@@ -182,6 +182,19 @@ impl Stream {
         Ok(result)
     }
 
+    pub(crate) fn reliable_owner_delta(
+        &mut self,
+        newest: u32,
+        encode: impl FnOnce(u32) -> Result<BitWriter, WireError>,
+    ) -> Result<ScriptChunk, StreamError> {
+        validate_frame(self.cmfd, newest)?;
+        let cmfd = newest.max(self.cmfd + 1);
+        validate_frame(self.cmfd, cmfd)?;
+        let result = self.reliable_delta(&encode(cmfd)?)?;
+        self.cmfd = cmfd;
+        Ok(result)
+    }
+
     /// After the data has arrived, ACK-only chunks may cumulatively cover
     /// earlier ACK-only chunks that the peer has missed.
     pub fn owner_ack(
@@ -306,6 +319,7 @@ pub struct BodyStream<S> {
     lost_keys: BTreeMap<ChangeKey, u32>,
     latest_lost: Option<S>,
     initial_owner: Option<u32>,
+    observer_clean_key: Option<(u64, bool, bool)>,
 }
 
 impl<S> BodyStream<S> {
@@ -324,6 +338,29 @@ impl<S> BodyStream<S> {
             lost_keys: BTreeMap::new(),
             latest_lost: None,
             initial_owner: None,
+            observer_clean_key: None,
+        }
+    }
+
+    pub fn observer_matches_clean(
+        &self,
+        revision: u64,
+        bot_dead: bool,
+        can_introduce: bool,
+    ) -> bool {
+        self.base.is_some()
+            && self.pending.is_empty()
+            && self.lost_keys.is_empty()
+            && self.observer_clean_key == Some((revision, bot_dead, can_introduce))
+    }
+
+    pub(crate) fn invalidate_observer_clean(&mut self) {
+        self.observer_clean_key = None;
+    }
+
+    pub fn mark_observer_clean(&mut self, revision: u64, bot_dead: bool, can_introduce: bool) {
+        if self.base.is_some() && self.pending.is_empty() && self.lost_keys.is_empty() {
+            self.observer_clean_key = Some((revision, bot_dead, can_introduce));
         }
     }
 
@@ -347,6 +384,11 @@ impl<S> BodyStream<S> {
         self.base
             .as_ref()
             .map(|snapshot| (self.base_last, snapshot))
+    }
+
+    /// The first full and first owner delta must retry their original bytes.
+    pub(crate) fn awaiting_owner_startup(&self) -> bool {
+        self.last != 0 && (self.base.is_none() || self.initial_owner.is_some())
     }
 
     pub fn pending(&self) -> impl Iterator<Item = (u32, &S, &BTreeSet<ChangeKey>)> {
@@ -390,6 +432,7 @@ impl<S> BodyStream<S> {
         );
         self.last = last;
         self.latest_lost = None;
+        self.observer_clean_key = None;
         Ok(result)
     }
 
@@ -465,6 +508,7 @@ impl<S> BodyStream<S> {
         }
         self.last = last;
         self.latest_lost = None;
+        self.observer_clean_key = None;
         Ok(result)
     }
 
@@ -525,6 +569,7 @@ impl<S> BodyStream<S> {
         };
         self.base = Some(item.snapshot);
         self.base_last = last;
+        self.observer_clean_key = None;
         self.pending.retain(|&number, _| number > last);
         self.lost_keys.retain(|_, number| *number > last);
         if self.initial_owner.is_some_and(|initial| initial <= last) {
@@ -904,4 +949,21 @@ mod tests {
         assert!(!stream.arrived(durable.last).advanced);
         assert_eq!(stream.full(&data, 103), Err(StreamError::BodyRetired));
     }
+
+    #[test]
+    fn external_entity_receipt_invalidates_a_clean_observer_revision() {
+        let data = payload();
+        let mut stream = BodyStream::new(BODY);
+        stream.create_arrived();
+        let initial = stream.full(&data, 100).unwrap();
+        stream.sent(initial.last);
+        stream.arrived(initial.last);
+        stream.mark_observer_clean(7,false,true);
+        assert!(stream.observer_matches_clean(7,false,true));
+        stream.invalidate_observer_clean();
+        assert!(!stream.observer_matches_clean(7,false,true));
+        stream.mark_observer_clean(7,false,true);
+        assert!(stream.observer_matches_clean(7,false,true));
+    }
+
 }

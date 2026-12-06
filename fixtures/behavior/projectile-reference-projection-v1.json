@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "build": 104319,
+  "purpose": "Project room-internal scripted projectile references onto each peer native identity; preserve authoritative values and clear unavailable or retired references.",
+  "input": {
+    "body": 2684354817,
+    "actor": 3222274048,
+    "creator": 2684355073,
+    "aliases": [
+      3222405120,
+      3222470656
+    ],
+    "reference_variable": 5875
+  },
+  "stages": [
+    "pending_without_confirmed_alias",
+    "confirmed_in_distinct_peers",
+    "retired_with_delayed_capture"
+  ],
+  "client_acceptance": "Manual: model, sound and second activation in original client."
+}

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "graphs": [],
+  "bodies": {},
+  "missing": [],
+  "mode_rulesets": [
+    {
+      "mode": "0x0230000000000003",
+      "engine_settings": [
+        { "id": 266461246, "value": false },
+        { "id": 3787580418, "value": 128 },
+        { "id": 1826790315, "value": 1.0 }
+      ]
+    },
+    {
+      "mode": "0x023000000000002A",
+      "engine_settings": [
+        { "id": 266461246, "value": false },
+        { "id": 3787580418, "value": 128 },
+        { "id": 1826790315, "value": 1.0 }
+      ]
+    }
+  ]
+}

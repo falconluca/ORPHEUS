@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "name": "Matrix authored cast and actual weapon integration",
+  "build": "1.74.0.0.104319",
+  "server_revision": "2ba223fc04 acceptance follow-up",
+  "scope": "synthetic commands through production UDP ingress; no original-client acceptance",
+  "native": {
+    "cast_graph": "1902",
+    "spawn_node": 54,
+    "play_node": 55,
+    "panel_definition": "0400000000002B50",
+    "lifetime_graph": "1909",
+    "crossing_query": "010B.097",
+    "outgoing_damage": "0317",
+    "outgoing_healing": "0319",
+    "duration": "1902:67 sets567=10*percent13032; Ability10 copies567->215;55 forwards215 to1909"
+  },
+  "scenario": {
+    "caster": "Baptiste",
+    "cast_frame": 85,
+    "confirm_frame": 150,
+    "primary_frame": 225,
+    "secondary_frame": 285,
+    "target_distance_metres": 12,
+    "ally_wound": "set current to20 immediately before secondary; verify headroom at each actual impact",
+    "ally_lateral_metres": 0,
+    "geometry_precondition": "both targets lie on the verified lane axis; primary passes allies and healing projectile ignores enemies",
+    "outside_width_precondition": "search two parallel grounded corridors with clear primary and projectile rays6m apart; no-cast weapon control must remain positive",
+    "expiry_probe_precondition": "at each weapon window select a currently living stationary same-definition/team NPC with enemy HP>160 or ally HP>20 and frozen identity, prefer original if eligible; record ID/HP, then move and wound; source stays in authored spawn between cast and primary window, returns to original pose15frames before fire; no artificial invulnerability",
+    "expiry_margin": "delay750: primary975, at least12.8s after actual panel create152 for normal authored10s; actual receiver/panel inactivity asserted before fire"
+  },
+  "multiplier": 2.0,
+  "ratio_tolerance": 0.02,
+  "minimum_control_amount": 1.0,
+  "checks": [
+    "native panel received from authored cast",
+    "primary hitscan damage uses the crossing",
+    "secondary projectile healing uses the crossing",
+    "control uses same weapon geometry and no amplification",
+    "healing credit and same-tick health agree without saturation",
+    "opposite cast yaw and shallower placement preserve2x",
+    "target before panel, parallel ray outside width and expired panel preserve1x",
+    "weapon damage feed equals health delta",
+    "every geometry trial completes and writes evidence before asserting group errors",
+    "level cast preserves Q/confirm production path",
+    "actual resolved hitscan muzzle ray crosses independently transformed received model mesh and admitted receiver",
+    "record native model/resource/SHA/bounds and Create quaternion/scale",
+    "record preview placement inputs and actual secondary flight context",
+    "failed trial prerequisites are captured before assertions and do not prevent other geometry cases",
+    "expiry must first observe actual cast and active native surface",
+    "215/567 and1909 remaining215 recorded",
+    "before expired fire require surface inactive and panel retired/hidden; positive controls retain2x"
+  ],
+  "geometry_controls": [
+    {
+      "name": "level_placement",
+      "pitch": 0,
+      "multiplier": 2
+    },
+    {
+      "name": "opposite_yaw",
+      "multiplier": 2
+    },
+    {
+      "name": "shallower_placement",
+      "multiplier": 2
+    },
+    {
+      "name": "target_before_panel",
+      "multiplier": 1
+    },
+    {
+      "name": "outside_panel_width",
+      "multiplier": 1
+    },
+    {
+      "name": "after_authored_expiry",
+      "multiplier": 1
+    }
+  ]
+}

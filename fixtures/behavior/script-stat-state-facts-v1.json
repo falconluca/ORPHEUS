@@ -1,64 +1,301 @@
 {
   "schema_version": 1,
   "case_id": "script-stat-state-facts.synthetic.v1",
-  "source": {"basis": "Invented graph sites, stat identifiers, and independent host facts."},
+  "source": {
+    "basis": "Invented graph sites, stat identifiers, and independent host facts. Nonself timer targets require known absence of the entire stats service; owner record absence alone cannot admit them. Begin/end plugs exercise the normal state lifecycle."
+  },
   "evidence": "synthetic-rust",
   "input": [
     {
       "name": "server-only single stat, confirmed absent",
-      "graph": 60031, "server_only": true,
-      "player_stats_available": false, "local_combat_available": true,
-      "fields": {"m_stat": "0x08600000FEDCBA11"},
+      "graph": 60031,
+      "server_only": true,
+      "player_stats_available": false,
+      "local_combat_available": true,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11"
+      },
       "expected_admission": true
     },
     {
       "name": "networked stat list, confirmed absent",
-      "graph": 60032, "server_only": false,
-      "player_stats_available": false, "local_combat_available": true,
-      "fields": {"m_D32CB484": ["0x08600000FEDCBA12"]},
+      "graph": 60032,
+      "server_only": false,
+      "player_stats_available": false,
+      "local_combat_available": true,
+      "fields": {
+        "m_D32CB484": [
+          "0x08600000FEDCBA12"
+        ]
+      },
       "expected_admission": true
     },
     {
       "name": "networked stat list, stats available without local combat",
-      "graph": 60033, "server_only": false,
-      "player_stats_available": true, "local_combat_available": false,
-      "fields": {"m_D32CB484": ["0x08600000FEDCBA12"]},
+      "graph": 60033,
+      "server_only": false,
+      "player_stats_available": true,
+      "local_combat_available": false,
+      "fields": {
+        "m_D32CB484": [
+          "0x08600000FEDCBA12"
+        ]
+      },
       "expected_admission": false
     },
     {
       "name": "networked stat list, stats unknown without local combat",
-      "graph": 60034, "server_only": false,
-      "player_stats_available": null, "local_combat_available": false,
-      "fields": {"m_D32CB484": ["0x08600000FEDCBA12"]},
+      "graph": 60034,
+      "server_only": false,
+      "player_stats_available": null,
+      "local_combat_available": false,
+      "fields": {
+        "m_D32CB484": [
+          "0x08600000FEDCBA12"
+        ]
+      },
       "expected_admission": false
     },
     {
       "name": "server-only single stat has wrong asset type",
-      "graph": 60035, "server_only": true,
-      "player_stats_available": false, "local_combat_available": false,
-      "fields": {"m_stat": "0x09100000FEDCBA11"},
+      "graph": 60035,
+      "server_only": true,
+      "player_stats_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x09100000FEDCBA11"
+      },
       "expected_admission": false
     },
     {
       "name": "networked stat selector has two entries",
-      "graph": 60036, "server_only": false,
-      "player_stats_available": false, "local_combat_available": false,
-      "fields": {"m_D32CB484": ["0x08600000FEDCBA11", "0x08600000FEDCBA12"]},
+      "graph": 60036,
+      "server_only": false,
+      "player_stats_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_D32CB484": [
+          "0x08600000FEDCBA11",
+          "0x08600000FEDCBA12"
+        ]
+      },
       "expected_admission": false
     },
     {
       "name": "server selector has a non-self target",
-      "graph": 60037, "server_only": true,
-      "player_stats_available": false, "local_combat_available": false,
-      "fields": {"m_stat": "0x08600000FEDCBA11", "m_targets": 31},
+      "graph": 60037,
+      "server_only": true,
+      "player_stats_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": 31
+      },
       "expected_admission": false
     },
     {
       "name": "single selector includes an additional stats payload",
-      "graph": 60038, "server_only": true,
-      "player_stats_available": false, "local_combat_available": false,
-      "fields": {"m_stat": "0x08600000FEDCBA11", "m_stats": [1]},
+      "graph": 60038,
+      "server_only": true,
+      "player_stats_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_stats": [
+          1
+        ]
+      },
       "expected_admission": false
+    },
+    {
+      "name": "dynamic stat timer preserves lifecycle without a stats service",
+      "graph": 60039,
+      "server_only": false,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 273,
+          "m_60DB8F99": 0
+        }
+      },
+      "expected_admission": true
+    },
+    {
+      "name": "participant stat timer leaves query dormant without a stats service",
+      "graph": 60040,
+      "server_only": false,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": true
+    },
+    {
+      "name": "dynamic timer does not infer service absence from owner record",
+      "graph": 60041,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": null,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 273,
+          "m_60DB8F99": 0
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "dynamic timer with present stats service requires actual timer writer",
+      "graph": 60042,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": true,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 273,
+          "m_60DB8F99": 0
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "participant timer does not infer service absence from owner record",
+      "graph": 60043,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": null,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "participant timer with present service requires actual timer writer",
+      "graph": 60044,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": true,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          }
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "stat timer rejects zero dynamic identifier",
+      "graph": 60045,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 0,
+          "m_60DB8F99": 0
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "stat timer rejects numeric participant operand",
+      "graph": 60046,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarInt",
+            "m_value": 273
+          }
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "stat timer rejects participant selector extra fields",
+      "graph": 60047,
+      "server_only": false,
+      "player_stats_available": false,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STU_0340A42A",
+          "m_EE729DCB": 0,
+          "m_entity": {
+            "$": "STUConfigVarDynamic",
+            "m_identifier": 273,
+            "m_60DB8F99": 0
+          },
+          "m_unrecognized": 0
+        }
+      },
+      "expected_admission": false
+    },
+    {
+      "name": "relocated server-only stat timer preserves same lifecycle",
+      "graph": 63101,
+      "server_only": true,
+      "player_stats_available": true,
+      "player_stats_service_available": false,
+      "local_combat_available": false,
+      "fields": {
+        "m_stat": "0x08600000FEDCBA11",
+        "m_targets": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 901,
+          "m_60DB8F99": 0
+        }
+      },
+      "expected_admission": true
     }
   ]
 }

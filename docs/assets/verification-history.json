@@ -1,0 +1,57 @@
+{
+  "target_build": "1.74.0.0.104319",
+  "server": "962b8b2a6f",
+  "workspace_passed": 1352,
+  "workspace_ignored": 344,
+  "required_gates": 45,
+  "heroes": 32,
+  "source": "docs/STATE.md",
+  "scope": "Recorded Rust test passes in independent release snapshots. Suite contents changed; these counts do not measure hero completion.",
+  "releases": [
+    {
+      "date": "2026-11-30",
+      "server": "f996e12a19",
+      "passed": 1198
+    },
+    {
+      "date": "2026-12-01",
+      "server": "5d9af1c368",
+      "passed": 1205
+    },
+    {
+      "date": "2026-12-02",
+      "server": "58ea8f2d89",
+      "passed": 1228
+    },
+    {
+      "date": "2026-12-03",
+      "server": "131d06c896",
+      "passed": 1253
+    },
+    {
+      "date": "2026-12-04",
+      "server": "2ba223fc04",
+      "passed": 1281
+    },
+    {
+      "date": "2026-12-04",
+      "server": "33c91b0f96",
+      "passed": 1307
+    },
+    {
+      "date": "2026-12-06",
+      "server": "dd788bee08",
+      "passed": 1339
+    },
+    {
+      "date": "2026-12-06",
+      "server": "7d72a3383f",
+      "passed": 1351
+    },
+    {
+      "date": "2026-12-06",
+      "server": "962b8b2a6f",
+      "passed": 1352
+    }
+  ]
+}

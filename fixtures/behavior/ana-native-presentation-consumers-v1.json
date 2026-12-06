@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "case_id": "ana.native-presentation-consumers.v1",
+  "target_build": 104319,
+  "evidence": "Synthetic normal State/UDP inputs over the prepared104319 authored graph bundle. Native source metadata are checked before running. Original-client presentation remains unaccepted.",
+  "nano": {
+    "graph": 2974,
+    "client_gate_nodes": [9, 7, 106],
+    "ordinary_selector_node": 8,
+    "selector_state": 3,
+    "hud_presenter_node": 58,
+    "availability_samples": [
+      {"frame": 50, "charged": false},
+      {"frame": 100, "charged": true},
+      {"frame": 160, "charged": false},
+      {"frame": 220, "charged": true}
+    ],
+    "owner_entity_inputs": [33, 7605, 338, 342, 842],
+    "owner_instance_inputs": [61, 9602, 1648, 699, 29052],
+    "target_exclusions": [8193, 11264],
+    "controls": "A living natural ally passes the complete authored filter; hostile actors fail. Readiness follows0/100/0/100 charge without casting. Client-owned1691/2172 are not manufactured on the server."
+  },
+  "grenade": {
+    "graph": 2967,
+    "node": 1,
+    "state": 0,
+    "definition": "0x0400000000001426",
+    "authored_local_prediction": false,
+    "components": ["STUModelComponent", "STUProjectileVisualComponent", "STUStatescriptComponent"],
+    "source_instance_inputs": [49, 6368, 7389],
+    "cast_frames": [85, 86, 87, 88],
+    "button": 16,
+    "pitch": -2000,
+    "controls": "Compare noE and E using a fresh room, native confirmation, source launch identity, actual physical flight and the received transient owner volley memento. B97:1 has m_45271E8C0, so its server-copy namespace is intentional. A hidden confirmation is not by itself a failure. Do not fabricate a visible Create or reinterpret this projectile as locally predicted."
+  },
+  "native_receiver": "Save full H0/H1 chunk wire bytes and expected typed checkpoints separately. Run the independent104319 Python decoder against the complete chunks, including state payloads and provider bindings, before claiming decoded client-input parity.",
+  "limitations": [
+    "Automated native input acceptance is separate from model rendering, HUD graphics, animation and sound in the original client.",
+    "The marker replay uses natural Practice Range NPCs. Additional player-target coverage and the native sight-profile consumer remain separate acceptance work."
+  ]
+}

@@ -19,6 +19,7 @@ use crate::{
 };
 
 pub const RANKED: u32 = 0x2372_a2e8;
+pub const RANKED_OUT: u32 = 0x17cc_bfb2;
 pub const CARD_BASE: u64 = 0x0630_0000_0000_0000;
 pub const ROLE_QUEUE: u64 = CARD_BASE | 0x1b3;
 pub const OPEN_QUEUE: u64 = CARD_BASE | 0x1b4;
@@ -32,6 +33,7 @@ pub const PC_POOL: u64 = 16_025_156;
 
 const STATE: u32 = 36300;
 const CARD_RATINGS: u32 = 36302;
+const MARK_SEASON_SEEN: u32 = 36200;
 const CURRENT_SEASON: u64 = 32;
 const FIRST_ROLE_SEASON: u64 = 18;
 const SEASON_DATES: [u32; 4] = [0x20, 0x28, 0x30, 0x38];
@@ -416,6 +418,40 @@ impl Ranked {
     }
 }
 
+/// Incoming RANKED_OUT season-seen acknowledgement (36200) so the competitive
+/// intro modal does not reappear on subsequent logins.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeasonSeenRequest {
+    pub card: u64,
+}
+
+impl SeasonSeenRequest {
+    pub fn read((crc, id, fields): &LobbyMessage) -> Option<Self> {
+        if (*crc, *id) != (RANKED_OUT, MARK_SEASON_SEEN) {
+            return None;
+        }
+        let card = match fields.get(&0x78)? {
+            Unsigned(v) if *v != 0 => *v,
+            Signed(v) if *v > 0 => u64::try_from(*v).ok()?,
+            _ => return None,
+        };
+        Some(Self { card })
+    }
+
+    pub fn apply(&self, account: &crate::accounts::Account) -> io::Result<()> {
+        let Ok(card) = i64::try_from(self.card) else {
+            return Ok(());
+        };
+        account.edit_profile(|profile| {
+            if !profile.seasons_seen.contains(&card) {
+                profile.seasons_seen.push(card);
+            }
+            Ok(Some(()))
+        })?;
+        Ok(())
+    }
+}
+
 fn party_card(card: &Fields) -> io::Result<Value> {
     let mut ratings = Vec::new();
     for rating in array(card, 0)? {
@@ -581,6 +617,28 @@ mod tests {
         assert_eq!(rating_of(&profile, Queue::Tank).unwrap(), 5000);
         profile.matches.insert("tank".into(), json!(-5));
         assert_eq!(matches_of(&profile, Queue::Tank).unwrap(), 0);
+    }
+
+    #[test]
+    fn season_seen_request_persists_once_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            crate::accounts::Accounts::new(dir.path(), dir.path().join("template.json")).unwrap();
+        let account = store.get("Tester").unwrap();
+        let message = (
+            RANKED_OUT,
+            MARK_SEASON_SEEN,
+            Fields::from([(0x78, Unsigned(ROLE_QUEUE))]),
+        );
+        let request = SeasonSeenRequest::read(&message).unwrap();
+        assert_eq!(request, SeasonSeenRequest { card: ROLE_QUEUE });
+        request.apply(&account).unwrap();
+        request.apply(&account).unwrap();
+        let reloaded = crate::accounts::Accounts::new(dir.path(), dir.path().join("template.json"))
+            .unwrap()
+            .get("Tester")
+            .unwrap();
+        assert_eq!(reloaded.profile().seasons_seen, vec![ROLE_QUEUE as i64]);
     }
 
     #[test]

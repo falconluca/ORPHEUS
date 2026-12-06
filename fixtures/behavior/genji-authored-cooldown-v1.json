@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "case_id": "genji.authored-dash-cooldown.v1",
+  "target_build": 104319,
+  "scope": "Synthetic repeated input with all opponents moved out of reach; native presentation remains manual.",
+  "input": {
+    "first_press_frame": 85,
+    "press_interval_frames": 60,
+    "end_frame": 850,
+    "elimination_frames": [
+      95,
+      130
+    ]
+  },
+  "authored": {
+    "graph": 475,
+    "ability_node": 3,
+    "move_raw": 1,
+    "cooldown_variable": 61,
+    "duration_variable": 472,
+    "minimum_cooldown_ms": 8000
+  },
+  "expected": {
+    "dash_activations": 2,
+    "elimination_reset_control": "One real lethal hitscan, then enforce full cooldown on later casts.",
+    "dash_activations_with_elimination": 3,
+    "owner_counter_tracks_resolved_cooldown": true
+  }
+}

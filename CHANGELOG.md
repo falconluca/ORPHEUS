@@ -4,7 +4,569 @@ This log records tested changes and their acceptance status. Entries are grouped
 
 ## Unreleased
 
+### 2026-12-06 - Publishable source package
+
+- Add a source-only GitHub exporter with portable launcher defaults and batch entry points, fresh-checkout build instructions, and upload guidance.
+- Preserve the original license and credits; exclude game assets, generated runtime data, signing material, accounts, captures and build outputs. Include the source tools needed to prepare the private runtime locally.
+
+### 2026-12-06 - Clean English launcher and server development overview
+
+- Remove embedded Tracer artwork and Overwatch icon resources; retain the existing Play, Settings, Logs and server controls in a plain WPF layout.
+- Use English shortcut/batch filenames and the visible Hero Selection profile title while retaining existing profile storage. Repair the stale playtest shortcut and select the verified962b8b2a6f server/runtime for the native entry points.
+- Query the child's actual executable image from its process handle instead of an early module-list lookup. Preserve the first failing log regression; the corrected launcher passes all29 existing ownership/replacement/log checks.
+- Add a comprehensive English README with per-hero work, explicit remaining acceptance, architecture/evidence diagrams and reproducible SVG test-history graphics.
+- Publish the unchanged project MIT license, contributor credits and accompanying .NET notices with the launcher. Keep original author notices intact.
+- Verify all three configured launcher profiles and render the production WPF views offscreen at normal/minimum sizes. These checks do not establish new original-client gameplay acceptance.
+
+### 2026-12-06 - Publish declared static actor StateScript
+
+- Publish admitted room actors with STUStatescriptComponent without requiring barrier/flight/pull/fuse classification. Preserve native root/codec checks, privacy, Create acknowledgement and retirement.
+- Preserve the Orisa174E zero-publication RED; require actual received chunks and independent checkpoints rather than accepting origin/health alone. Release962b8b2a6f passes1,352 locked workspace tests and all45 catalog gates.
+- Add synthetic admission/retirement controls, complete Ana/Reinhardt native captures, valid lateral Hook placements and actual obstruction/clear-angle recovery controls. Preserve schema/oracle failures separately from gameplay findings.
+- Original-client barrier, grenade, HUD and device rendering remain open; no speculative visibility or collision-mask patch. Client/CASC and Doom ultimate are unchanged.
+
+
+### 2026-12-06 - Genji climb reset and Roadhog secondary fragmentation
+
+- Observe authoritative landing and new life while climb controllers are inactive, preserving finite exhaustion through airborne reentry. Native STU_54A1A6B6 retains presentation lifetime without an invented velocity impulse; an unadmitted92 mantle path cannot publish wall contact.
+- Preserve authored expiry fan-out in player projectile admission and physical flight. Emit bounded children once at the actual terminal point, retain damage context and use distinct internal tokens. Wall/actor contacts do not trigger that expiry path.
+- Restrict the transition capability to the observed104319 profile; keep different Hanzo transitions and unsupported configurations from creating speculative children, while preserving ordinary parent projectiles.
+- Add synthetic lifecycle/profile controls,18 natural stationary-target damage scenarios,6 production climb schedules and an independent exact-ACK counter/time reader with1,078 passing checkpoints. Preserve the first RED and distinguish corrected test prerequisites/oracles from gameplay fixes.
+- Release7d72a3383f:1,351 locked workspace tests,45 required regression gates, Inspector/Lua, release, runtime/startup and launcher preflight pass. Original-client animation/audio and complete32-kit acceptance remain open; Doomfist ultimate and client/CASC are untouched.
+
+
+### 2026-12-06 — fresh server selection and stationary Hook verification
+
+- Reload the selected launcher profile before Home actions and status refresh; include ServerPath in owned-server replacement identity. Validate replacements first, preserve active games and external servers, and log actual server PID/path/SHA256/runtime.
+- Stop passing the unsupported --ambient-chat argument to the native CLI; preserve the legacy saved preference and explain its unavailable control.
+- Add29 passing headless launcher integration checks, including profile replacement, malformed settings, A→B replacement, invalid replacement preservation, game-active guards, foreign server ownership and server log identity.
+- Add natural stationary-NPC Hook verification through the production State/UDP scheduler:13 passing scenarios,26 real casts and26 neutral windows. Preserve per-command short presses through batching and follow the exact original spawn through natural respawn. Two valid angular positions pass; six other positions fail prerequisites and remain unavailable.
+- Locked Rust1.85:1,341 workspace passes,337 default ignored, Inspector/Lua and release pass. Native server remains byte-identical dd788bee08; no additional Hook physics patch or original-client acceptance is claimed. Prior failing harness reports are preserved. The updated launcher is installed behind the existing32-hero shortcut.
+
+### 2026-12-06 — local shared pipeline snapshot dd788bee08
+
+- Preserve authored pet BoneGUID/up and transmit bone-local/model-local presentation without replacing world-space physics. Native mesh reconstruction now catches the previous 7.46 m Reinhardt shield error.
+- Preserve finite wall-climb exhaustion across airborne reentry and separate the 92 ledge-path speed from the 798 host drive approximation.
+- Suppress additional world-space impact effects on predicted leases and direct-only server copies while retaining area-impact copies, reliable counters and physical terminal metadata.
+- Add room-authoritative persistent sender/receiver lifetimes with immutable snapshots, generation-checked deferred intents, late recipients and bounded native ordering. Keep unsupported services on their existing capability path.
+- Apply input throttles to NPC patrol, brake slide and AI walking; preserve forced movement and physical impulses. Admit supported stat selectors only under declared absence of the native statistics service, allowing Blizzard's frozen script to continue.
+- Publish an already admitted stationary world pose when a timed model hide releases; keep unpositioned objects without movement authority. The actual level-aim Matrix geometry replay passes after exposing the missing publication.
+- Treat absent direction limits as native zero degrees, preserving the authored relative Hook destination. Player and NPC pull replays move the victim about5m, keep Roadhog stationary and restore the weapon.
+- Add explicit position-only fallback for known actors without prepared model inventories. Preserve strict unknown/retired/partial-frame and basis queries; precise NPC hardpoints remain incomplete.
+- Implement proven native radian sine/cosine42/43 with binary32 goldens; keep unproved tangent/source/scalar services separate.
+- Correct the existing 32-hero shortcut to the current project launcher and verify the selected server/runtime profile.
+- Validate local snapshot dd788bee08 with1,339 locked workspace passes, all-target Inspector/Lua, release,45 named gates,32 heroes/223 commands plus223 controls,42 runtime hashes, graph preflight and isolated startup. Exact-ACK native readers include224 controlled Tire checkpoints. Preserve prior failures and5 still-open recipient diagnostics across2 unsupported capabilities. Original-client model/audio/HUD and full-kit acceptance remain open; Doomfist ultimate is excluded.
+
+
+### 2026-12-06 — client startup repair
+
+Restore the client's native DataRoot/DataPath defaults in the Python launch bridge and log the detected installation without overriding resource paths. The bridge keeps the game working directory separate from the injector's directory. All 37 headless launcher tests pass. Local CASC state recovery is recorded privately, and the user confirmed that the client opens again. The selected profile/server/runtime preflight also passes; hero gameplay acceptance remains open.
+
+### 2026-12-04 — local regression release 33c91b0f96
+
+Locked Rust 1.85.0:1307 workspace tests pass,34 focused gates pass, all-target Inspector/Lua, release, runtime/startup and launcher checks pass. The matching server/runtime are selected by the existing launcher. Original-client image/audio/camera acceptance and complete 32-hero kits remain open; Doomfist's ultimate is excluded.
+
+- Publish typed native climb feedback and continue reflected physical/hitscan trajectories toward the deflector's aim, with wall limits and separate combat credit.
+- Preserve authored pet coordinates, zero-offset bone placement, selected hardpoint frames and native mover-template creation poses.
+- Retain authored persistent-model animation holds through entity lifetime while preserving the default player animation path.
+- Resolve native Null aim to channel0 and use collision-limited authored MoveTo completion/abort rather than timer-only arrival.
+- Propagate captured Matrix amplification into scripted area healing; verify real damage/healing, panel geometry and expiry controls.
+- Carry native velocity in moving projectile corrections and authoritative terminal XYZ in reliable owner impact releases, including late prediction aliases.
+- Require exact named regressions, independent wall/movement readers, full-cycle effects/negative controls and identical validated source/binary/runtime/checkers before packaging. Preserve prior failures instead of accepting roster smoke as complete abilities.
+
+
+### 2026-12-04 — regressions reopened after client reports
+
+Server2ba223fc04 remains the last delivered build. Its historical workspace and roster smoke counts do not establish acceptance of the reported hero failures. New regressions exercise actual input casts and measured effects, including Matrix area healing, Blizzard creation, airborne native motion, full-interval Cryo attachment and Tire killer attribution. The reusable regression runner records the compiled source and runtime checksums, rejects missing/zero-test cases and separates mechanics/native packet evidence from original-client image/audio acceptance. Work is not yet released; Doomfist's ultimate remains excluded.
+
+### 2026-12-04
+
+Local continuation build **2ba223fc04**: locked Rust 1.85 workspace 1281 passed/0 failed, final 32-hero command replay, all-target Inspector/Lua, runtime and launcher checks pass. Original-client acceptance remains manual; Doomfist's ultimate is excluded.
+
+- Preserve active cooldown links and deliver settled authored elimination events, allowing Genji's legitimate reset to rearm a full cooldown.
+- Finish positive-duration root teleport effects and keep Sombra's native translocator entity through its authored post-contact lifetime. Project body/effect entity references into each peer's confirmed native identity and preserve reliable launch ordering.
+- Use room clocks and independent authored pet ownership; preserve creator and damage credit.
+- Resolve authored projectile launch offsets, retain Halt through pull cleanup and preserve the original volley seed without repinning live ammo.
+- Apply Matrix damage/healing amplification at authored receiver crossings and carry the caster's boost credit separately from the killing weapon. Script-owned Dynamite and direct Junkenstein NPC pellets remain outside this change.
+
+### 2026-12-03
+
+Local continuation build 131d06c896: locked Rust 1.85 workspace 1253 tests pass, plus all-target Inspector/Lua, 27 preparation regressions and runtime/startup/launcher checks. Original-client acceptance remains manual. Doomfist's ultimate is excluded at the user's request.
+
+- Remove an ended MoveTo drive's residual airborne velocity while retaining independent impulses. Genji's prepared dash remains 15 m at 50 m/s on the ground and in the air.
+- Use authored receiver triangle meshes and collision policies for barrier interception. Stock NPC shots damage Reinhardt, Brigitte, Sigma and Orisa barriers before the protected body, including Sigma's lower panel.
+- Start graph-reference recipient subscripts through their authored start entry and retire their Stack effects with the source. Baptiste's field protects both players and NPCs at 10% of their own maximum health and removes protection on range exit or expiry.
+- Publish live ordinary-entity existence, authored ownership and script members to the shared snapshot. Native local capsule placement completes Sombra's second-E recall after a colliding, settled throw.
+- Import the native 0175 animation timing per model while retaining existing timings, allowing repeated Nano casts to restart. Correct signed missing-health ranking and aim-axis capsule selection for support markers; Brigitte's remaining healing failures are still tracked.
+
+Local test build 781ac4c105 requested before the remaining hero repairs are complete. Locked Rust 1.85 release compilation and runtime/startup/launcher checks passed. Original-client acceptance is reopened from the user's reports; earlier full-workspace/roster counts describe the previous release.
+
+- Publish authored remote health variables to observers, including a shield presentation graph introduced after Create, while retaining explicit server-only exclusions. Synchronize health-bearing deployable VMs as well as pets.
+- Normalize character-pet movement onto the observer packet clock and temporary possession onto the last processed command clock. RIP-Tire passes the prepared 3/16-tick lead cases without retiring the room.
+- End timed non-looping client-ending animation states on their authored duration, enabling repeated cast gestures. Ashe's three-cast replay passed with packet loss and delayed acknowledgements.
+- Deliver native projectile termination to its StateScript on impact or expiry, preserving flight pose, original source and the physical emitter separately from damage credit. Resolve foreign controllers on recipient bot scripts. The native Hanzo continuation/reveal/damage replay passed.
+- Apply authored directional rebound retention and loss rather than retaining all tangent speed. Ten synthetic native-vector cases passed.
+- Reject incomplete voice exports and import literal CreateEntity bodies and ordinary scripted projectile definitions with their graph closures. The prepared Baptiste grenade heals 70 directly and 50 on the ground.
+- Field protection, Matrix amplification, Brigitte healing, Sigma's lower-panel collision, Ana/Zenyatta presentation and remaining original-client reports are still open. Native receiver meshes are staged as data; the mesh collision replacement is not part of this build.
+
+
+### 2026-12-02
+
+Local verification release 58ea8f2d89: Rust 1.85.0/lua-debug, 1228 locked workspace tests passed, 303 optional tests ignored, final 32-hero baseline and runtime/launcher preflights passed. Original-client visual and individual ability acceptance remains open.
+
+- Keep the physical sender of authored pet messages separate from combat credit. RIP-Tire now acknowledges readiness, steers and detonates, returns to Junkrat's preserved body and releases the primary weapon. Drain final effects before consuming scripted pet retirement. Natural expiry, enemy destruction and original-client camera/climbing remain separate acceptance work.
+- Deliver internal authored completion messages to ordinary entity handlers without widening room or network dispatch. Chain Hook pulls player and bot recipients and releases Roadhog's weapon afterward.
+- Preserve authored Jump Pack impulses when a compiled zero curve is active. Remove the fabricated launch and timeout from the generic curve path. Normal and Primal Rage replays pass jump, air control, cooldown, landing and movement recovery.
+- Recheck authored button conditions for Meteor Strike confirmation. The complete damage/return replay passes. Duplicate now resolves the selected body's effective hero and skin through the shared transfer factory; its basic copy/fire/expire/return cycle passes, with further parity work still open.
+- Supply authored native owner metadata and scene roots for ordinary pets. Hero gameplay-resource queries follow the primary body catalog. Reinhardt's shield is received by its owner and an observer through two raise/release cycles; original-client rendering remains manual.
+- Match native entity/relation filter predicates across player, NPC and pet hosts. Shared ray queries use the authored reference entity when their origin is relative to that entity.
+- Validate hero changes against authored respawn AREA boxes, team, mode and currently active spawn points, both when opening the picker and confirming a new hero. Initial choices remain available. Synthetic boundary checks and all 32 prepared first picks/switches passed; original-client acceptance remains manual.
+- Notify states that query Stack priority when a null-valued control lock is added or removed. The EMP replay now blocks Soldier's Sprint for the authored five seconds, removes Zenyatta's shields without removing ordinary health, and restores Sprint afterward.
+- Send summoned hitscan weapon events through native reliable shot delivery without inventing projectile entities. B.O.B.'s prepared replay received 55 gun activations and verified native shot delivery; movement, animation and acknowledgement-loss coverage remain intact.
+- Initialize and refresh health inputs on health-bearing scripted entities, so a full-health barrier does not start its damaged-model override. Sigma's height, vertical aim, recall and full-health presentation passed the prepared replay; native visual acceptance remains open.
+- Support dynamic sight profiles and tag exclusions in view tracking. Apply target limits after eligibility filtering. The corrected Zenyatta replay follows the production replication stages and verifies six orb selections/transfers and five owner charged launches under a lost create; native indicators still require retesting.
+
+
+### 2026-12-01
+
+- Bind scripted fuse presentation and captured effects to native predicted/observed projectile identities. Send reliable projectile positions and retain aliases through authored explosion cleanup, including dropped-packet scenarios.
+- Supply initial native movement for summoned characters and preserve B.O.B.'s authored charge, charge-ending and gun presentation in prepared replay coverage.
+- Synchronize active animation elapsed time and reset information in both owner and observer layouts, matching native build 104319.
+- Keep owner projectile leases while presenting predicted launches to observers. Unleased bursts also receive native owner launches. Capture H1 firing states and provider bindings before the final emission exits, restoring all five Zenyatta charged shots in the three-peer loss replay. Original-client visuals and gestures remain separate acceptance work.
+- Preserve authored pet placement through launch and hidden transitions. Sigma's Experimental Barrier now keeps its launch height, follows vertical aim and delivers the model-hide state after recall in the prepared replay. Scene presentation retains independent states when an isolated instance-stack value is unavailable, without inventing that value. Original-client visual acceptance and the unresolved geometry expression remain open.
+
+### 2026-11-30
+
+- Keep temporary tags applied to another body with the emitting script's active states and the target's captured generation. Grants expire with their states and do not transfer to a replacement body. This supplies the missing recipient path used by Zarya's Projected Barrier.
+- Supply bot filter policies and the published actor and team flags for pets and deployables. A newly admitted status script can inspect an entity created by a preceding room request. Zarya's allied barrier now starts its recipient effect and removes it at expiry in the prepared replay.
+- Keep scalar PlayScript arguments typed through delivery to another body. Timed ModifyHealth effects retain their authored instigator, tags and loadout, and finish after their declared period. Ashe's dynamite now runs its fuse and explosion script during flight and after landing. Prepared replays verify 50 burst damage and 100 burn damage over five seconds for timed, ground-shot and air-shot detonations, with damage credited to Ashe and the nearby ally unharmed. Original-client effects remain pending.
+- Verify Zenyatta's six-second Transcendence heals nearby allies at 300 health per second and protects its caster from damage. Brigitte's Rocket Flail can hit a target that enters its active damage window, with each swing settling once per target.
+- Include the authored quick-melee collision profiles and restore the extracted health-pack entities. Small and large packs heal 75 and 250 health and respawn after 10 and 15 seconds in the prepared Practice Range replay.
+- Follow a pet's authored flight velocity and stop it when the movement state ends. Sigma's stored barrier no longer intercepts rays at its spawn. Launch, stop and recall now have decoded movement coverage. Its StateScript presentation still requires the unsupported geometry expression to be resolved.
+
+### 2026-11-29
+
+- Lúcio can ride a solid wall and carry the stock speed boost into his release jump. Amp It Up now applies the speed song’s amplified running speed to nearby teammates. Sound Barrier grants and drains the temporary shields on eligible players and training bots.
+
+- Grant Brigitte’s Rally armour to eligible allies and expire each grant independently. The temporary armour absorbs damage before the body’s own armour.
+- Carry a pinned enemy to the wall during Reinhardt’s Charge and release the controls after impact. Orisa’s Protective Barrier intercepts hostile fire and her Halt! orb pulls nearby enemies to its detonation point.
+- Place Mei’s five Ice Wall pillars on confirmation and show her Cryo-Freeze shell during healing. Hanzo’s Dragonstrike travels through cover and his Sonic Arrow reveals enemies near its impact for the casting team.
+- Widowmaker’s Infra-Sight now marks living enemies behind cover for the casting team. The original client’s timed outline uses the caster as its source.
+- Apply each prepared map’s fall threshold through the ordinary death and respawn flow. The Practice Range’s lower walkway remains playable.
+- Symmetra's Photon Barrier stays up for its 12 seconds. A confirmed placement now delivers the placement probe's confirmation message (`0x0BFE`) with its point and facing to graphs that wait for it, so the ultimate no longer cancels itself on the cast frame.
+- Record received game packets in the `OWINPUT1` replay format when `ORPHEUS_INPUT_CAPTURE_DIR` or `ORPHEUS_INPUT_CAPTURE_FILE` is set. Each server process writes one new file from a separate thread. A full queue drops a record and never delays the match.
+- Reinhardt’s Charge no longer stops his own script when the pinned training bot dies during the charge. Dead bodies keep their script variables until the room retires them, and retired entities read as unset.
+- Brigitte spawns again. Target tracking that starts before the room’s first spatial frame waits for the next sample.
+- Ana’s Nano Boost heals and boosts the targeted teammate. Ashe's ultimate voice request is sent once when B.O.B. is cast, and other players receive B.O.B.’s running and firing script. The original-client voice and animation reports remain open. Sombra’s EMP removes enemy shields. Its ability lock does not stop Sprint yet.
+- Spawn B.O.B. at Ashe’s feet, move him on the map collision and fire his arm guns using the summoned character’s weapon graph. His charge stops at an obstruction and his shots respect cover. D.Va can return to her mech after a single Self-Destruct.
+- Deliver held barriers created during spawn. Moira’s orbs bounce off map geometry and her damage beam follows the point on its locked target.
+
+- Fix false kill-feed entries when Moira or another healer restores a living training bot. Positive healing updates the bot's health bar and the healer's normal feedback.
+- Load possessed hero forms, weapons and movers from the retail records. D.Va starts in her mech, can fire her Fusion Cannons and can spend a full ultimate in the Practice Range replay.
+- Deliver the stock spawn-room boundary models to the appropriate team and game mode. The prepared Practice Range sends both parts of each of its three doorways.
+- Add an ultimate recharge station inside the Practice Range spawn. Enter its marked area to fill the current hero's meter. Leave and enter again to refill it after use.
+- Track the recipient reactions for Sleep Dart and Flashbang through reapplication, early wake-up and expiry.
+- Apply Earthshatter damage and knockdown as the advancing wave reaches each enemy. Training bots now deliver the recipient script’s message to the caster and replicate their fall and recovery. Recover missing defender spawns in older Junkenstein runtime packs.
+- Workshop ultimate-charge reads and edits use the body's effective StateScript cap. An unavailable cap preserves the existing points. Direct meter edits no longer dispatch an empty `0148` combat event to other listeners.
+- Keep the latest valid hero pick while the player's controller or seat awaits acknowledgement. The selection resumes without a second click.
+- Enable the hero-change key after the first Practice Range spawn so players can reopen the picker and change heroes.
+- Restore the native overtime banner and fuse in Assault, Escort, Hybrid, and Control. Apply the authored recent-touch window and shrinking fuse.
+- Keep both players' action synchronization active after a nonlethal hit in custom games.
+- Keep multiplayer custom games connected after hero selection by publishing remote movement on the room clock.
+- Publish and join public custom rooms from either local client. Share room and seat changes before and during play, and give each member a separate connection into the same match. Use the authored waiting transition for manual and when-full starts.
+- Sync embedded `DeployableWorld.owner` alongside `RoomPet.owner` and
+  `RoomDeployable.owner` during `swap_player_body` transfers so post-swap
+  creator queries see the replacement body ID (wire re-attachment and
+  original-client behavior remain unverified).
+
+- Stage room-triggered status script velocity edits and movement modifiers onto
+  the receiving player or stock bot immediately, ordering non-impulse resets
+  ahead of same-frame external combat impulses so Piledriver (`0x165A`) and
+  Rising Uppercut (`0x0E7D`) clear prior momentum without cancelling knockback.
+- Implement `m_DD792FF0 == 1` on-target-enter tracking for generic
+  `STUStatescriptStateModifyHealth` states (such as Wrecking Ball Fireball
+  `0x1203:63`) and treat `m_D45E22FA` as a yaw offset relative to entity yaw
+  when `STUStatescriptStateTrackTargets` anchors on an entity (`origin != 0`).
+- Fall back to `actor_target_pose` in `swept_tracked_targets` when spatial
+  capsule caches are absent, forward `named_pool_losses` on `ScriptEffect::Contact`
+  damage so ability hits absorbed by Adaptive Shield do not feed enemy ultimate
+  charge, and admit authored `STU_ED45C5E8` / `STU_FF3471E9` forms on stock bots.
+- Use 3D `planar_contact_radius` in Practice Range actor contact regressions to
+  match rounded capsule geometry across differing authored `stand_pogo` heights.
+
+- Include active pets and impact deployables in late-join room snapshots and
+  track their health and retirement through the existing entity stream.
+- Publish autonomous pet poses as movement and preserve separate cumulative
+  health updates for entities whose wire definitions support them.
+
+- Resolve script instance scope against the calling component. Cross-entity
+  calls now create or replace projected instances in the receiving component,
+  even when a server-only instance shares the caller's ID.
+- Queue room script broadcasts as a single batch in recipient ID order. When
+  the batch exceeds available capacity, the outbox keeps its existing work
+  intact. Synthetic fixtures cover both cases.
+
+- Give each temporary shield registration its own release handle. A shared
+  nonstacking balance is cleared only when its final holder exits.
+
+- Collect a halted player's remaining health changes at the room event drain
+  so later combat cannot be overwritten by the halt's older snapshot.
+- Publish cumulative NPC health records so a new shield update still clears
+  slots from earlier unacknowledged records.
+
+- Keep living stunned players' steering and action inputs blocked across
+  received and recovered commands. Apply the initial steering stop before
+  external impulses, then correct suppressed movement for the owner.
+
+- Clear continuous script-controlled movement and speed overrides when the
+  body runtime stops or the body dies. A runtime stop preserves committed
+  momentum and queued external impulses.
+
+- Introduce existing player bodies to peers that join after their spawn event.
+  Use the current transform and health, then admit movement and collision when
+  the peer acknowledges the body.
+
+- Send an owner movement correction when a scripted sweep is clipped by an
+  actor even if the resulting position quantizes back to its starting point.
+
+- Resolve soft player ally separation from the resulting capsule of each
+  simulated input pose before recording its correction. The push scales with
+  the pose duration and works without an attached owner script.
+
+- Sweep player movement against poses already committed in the same room
+  tick. This keeps opposing bodies separated when both move in one tick.
+- Sweep NPC ally-separation movement against the current hostile blockers.
+  Use the rounded capsule profile to calculate ally overlap across different
+  heights. Synthetic cases cover both movement orders, body retirement,
+  queued NPC separation against a hostile capsule, and rounded cap tangency.
+- Check occupied destinations for both NPC and player teleports. An invalid
+  landing preserves the original position. Verify repeated inward movement
+  stops at the hostile capsule boundary with lateral motion still available.
+- Publish acknowledged remote player poses on every scheduled world send,
+  including when the room clock skips across a send boundary.
+- Retry the latest owner movement correction after a confirmed datagram loss,
+  including when the owner has stopped sending movement commands. Hold the
+  input replay window until delivery is confirmed and scope retries to the
+  active body generation.
+- Refresh player collision snapshots after NPC movement in the same room
+  tick, including in single-player rooms. Keep the existing snapshot available
+  to the NPC and combat stages until a player next moves.
+- Return a finite contact normal when a sphere center lies on the axis of a
+  capsule with coincident endpoints or a reversed axis.
+- Use the shared capsule sweep and contact projection to resolve hostile player
+  contact. Cover vertical clearance beside a second opponent, standing on a
+  capsule, and separation from an exactly coincident body.
+- Compare squared distances consistently when testing a placement against
+  capsules with coincident endpoints.
+- Check hostile capsule clearance before growing a player's stance. Preserve
+  the current footprint until there is room for the requested dimensions.
+
+- Eliminate all seven external private inputs from `scripts/runtime.py build` so a fresh
+  Windows machine with only a local 1.74.0.0.104319 Overwatch installation can build and
+  verify a playable Practice Range runtime pack in one command:
+  - Auto-generate a local 64-byte `data/lobby_state_blob.key` when absent.
+  - Extract `data/resource_keys_174.json` from local CASC `090` (`STUResourceKey`) assets.
+  - Extract `data/schemas_174.json` (87 lobby protocols) and `data/game_schemas_174.json`
+    (11 game-link protocols) offline directly from `_retail_/Overwatch.exe`.
+  - Generate clean-room Battle.net RPC descriptors (`bnet/descriptors.pb`), 104319
+    StateScript wire codecs (`data/statescript_codecs_174.json`), and schema-conformant
+    lobby message templates (`data/retail_templates.json`) from local catalogs and schemas.
+  - Verified with an empty `--inputs` directory: `runtime.py build`, `runtime.py check`,
+    97 Python unit tests, 11/11 Rust `bnet_` tests, and full loopback `orpheus_server` boot.
+
+- Build locale-matched player voice and equipped voice metadata from the local
+  104319 installation. Preserve line conditions and read durations from local
+  audio headers without packaging the recordings. Export the status effects
+  that reference an on-apply StateScript graph in the same build. Include the
+  generated catalogs in the runtime manifest and verify their hashes. Also
+  load the scripts these effects name and their transitive dependencies. A
+  manifest-valid index alone could previously refer to an absent victim
+  script, including the one used by Sleep Dart.
+
+- Rebuild the Practice Range ray cache when a movement-only source pack is supplied. Verify that both collision files are inventoried before publishing a new runtime. Use `runtime.py check --complete` to apply the same gameplay checks to an existing pack. Add `--files-only` to skip the native build and preflight.
+- Include landed projectile entity definitions and their StateScript roots in
+  the private runtime. The builder reads referenced definitions from the local
+  installation and checks them alongside the stock hero model data.
+  A 104319 Practice Range build now includes the six missing roots and one
+  transitive child, for 613 graphs. Native graph preflight passed.
+  Upgrading an existing 606-graph pack preserved all 606 original graph records.
+
+- Report missing stock model transforms when checking an older 104319 runtime.
+  The build command now requires model data for all 32 default heroes before
+  accepting a new or existing output. The check prints the recovery command.
+  The Windows extractor now preserves empty values in inherited Git settings.
+
+- Preserve Unicode letters and digits when looking up heroes by name.
+  Localized 104319 catalogs now support distinct names and unambiguous prefixes.
+
+- Include reference-pose bone transforms for all 32 default hero models when building a private 104319 runtime. StateScript consumers can resolve a bone-local point by body, skin and bone GUID. The installer imported 9,140 bone transforms and 1,309 hardpoint positions from a local 104319 installation. Native preflight accepted the new pack and the previous pack. Bone queries on the older pack return unknown.
+
+- Add `scripts/runtime.py build` and `check` for private 104319 runtimes. Setup caches local
+  Practice Range data and stock model attachments. Verification checks manifest hashes,
+  gameplay graph data, and native server preflight before publishing a pack.
+  The check command defaults to the same directory as the build command.
+  Repacking preserves emote timing, scalar tracks, greeting durations, and StateScript labels.
+  A local 104319 build using the seven supplemental inputs produced 606 graphs,
+  32 tagged hero bodies, 1,309 stock model attachments and 985 Practice Range rules.
+  The native server started on loopback with this pack and shut down normally.
+
+- Treat unavailable static grapple queries as misses instead of reusing the
+  previous hit. Upward scripted pulls that leave walkable support now publish
+  takeoff on the first swept pose rather than reseating on the departure floor.
+
+- Arm the authored post-pull StateScript timer so Widowmaker's grapple can
+  stop through its graph and retire the line attachment after a hit. The
+  miss-side bone-relative retract remains unsupported.
+
+- A body selecting a hero whose support graphs activate a class the crate
+  does not model but the client codec table maps (VERIFIED, not StEC) died at
+  owner/observer baseline validation under the shipped default policy: the
+  plain-base lifecycle payload a fallback state always carries cannot be
+  written through the mapped layout, and the entry raised instead of being
+  left off the wire. The reference leaves such states off while active
+  (`coverage.py`: replicated only while off; the client keeps its own
+  prediction) - the projection now follows that rule under the compatibility
+  policy only; the strict policy still reports. Regression:
+  `full_kit_shipped_default_spawns_without_the_support_class_rejection`
+  (real 104319 kit, default policy, the exact `game_replication::validate_body_baselines`
+  production leg, graph 0x001B's `STU_75D1C308`); the strict control
+  `full_kit_diagnostics_gate_the_hook_under_the_strict_policy` still holds
+  the nine reports.
+
+- Drive player point-target MoveTo requests through the server capsule sweep. Arrival and obstruction run the owning activation's authored finish and abort plugs, respectively, once at the activation's scope exit, and a scope exit before the next driven step leaves the measured velocity in the pose instead of a teleport. Accept the networked grapple trace state: its cast filter is read in the authored 104319 form (collision-class mask, codec-default slots, cast-profile operand, and the launch hardpoint), the ray queries with the owner's mover proxy category exactly as the movement pipeline does, the hit-gate distance and ternary destination expressions evaluate like any other config, and a malformed filter reports an explicit unsupported-field fault instead of an unverified miss; the arrival re-casts the ray with the stored authored parameters. The VERIFIED start-layout codec for the trace class now projects its owner-frame payload (signed time relative to the state start; observer frames carry none). Verified offline against synthetic production commands and, ignored in CI, against the prepared 104319 pack: under the normal policy a commanded press now runs the real hook graph through the production command path — the extracted source-side wait edge begins the trace, the hit branch requests the authored movement, and the capsule sweeps to the wall. The component policy is the reference's own selector (`Component.__init__` defaults to the normal policy; strict is the mission-reconstruction opt-in): the production owner stream now follows that default, and `with_strict` lets a lane pin either side (test preparation opts into strict so reconstruction reports stay loud). Under the two policies the full kit is measured on both sides of the switch: strict keeps the loud report (nine entries — eight at init plus one live) and stops the owner stream exactly as before, while the normal policy answers the reference's own fallbacks (typed-null unresolved natives per `default_native`, plain base lifecycle for unmodeled classes) and the same commanded press window runs the whole kit with no report at all; the two unmodeled state classes have no reader or writer behavior in the reference either, so the strict entries for them stay reports, not guessed no-ops. A non-strict snapshot never projects an unverified payload for a writerless remote state: it is omitted from the state table exactly as the reference observer warns and continues, while a strict snapshot keeps the loud error. Four real-data hook scenarios are pinned ignored-in-CI: the far hit runs trace→movement→terminal, the near hit trips the graph's own 2 m watcher into the authored physics explosion (the earlier guess that the 2.5 m class parameter vetoes the launch is retracted — the parameter has no recoverable consumer in the current inputs), an out-of-range wall records the miss and leaves the owner in place, and the movement terminal retires the listener with its own subgraph (the button is a listed member of `m_subgraphPlug`). Driving the unspliced kit on the authored clock (one commanded frame per step, like the isolated lane) shows the hook actually runs there: the Ability (slot 36) admits the press on the authored data — its start button is logical 35 (command bit 0x008 in the dispatch table), the start/continue conditions (the instance-scoped stack variable 9570 — the reference dynamic-ref scope bit is instance vs entity, expr.py:41) read true from the graph's own init-armed Stack (position 99), the cooldown variable 61 reads zero, and the stack gate is absent — the press is consumed, the ability pushes to the entity ability stack (variable 33), starts, the 150 ms gate Wait begins the trace, the hit takes the movement, and the capsule travels to the panel and completes. The earlier 'the infrastructure gates even the first pull' reading was an artifact of the batch-driven window and is retracted here. Scripted-drive endings now follow the reference `_move_to` thresholds (quantisation STEP = 1/1024; arrival within one step, blocked when a pose closes less than half a step, drives too slow to cover a step drop without an ending and read zero velocity) instead of the first-draft 1 mm/10 % shortfall rule, which reported Blocked on the very first grazing pose — a pull against any sloped geometry aborted at once (measured in the reviewer pass; the mover scenario `scripted_drive_endings_follow_the_reference_threshold_rule` refutes it with a slope graze ending in a single Arrived and pins the degenerate drop). The reviewer's stall hypothesis is refuted for grazes and confirmed-then-fixed for presses once the obstacle is solid: the synthetic wall became a 0.2 m box (a zero-thickness plate has no fixed point under a sustained drive and slowly tunnels), and the pressed drive now terminals Blocked at face minus radius minus skin. The next press is refused by a measured cause. The next press is refused with the cooldown still positive, and a retraction corrects this entry's earlier line: the crate does arm cooldowns at scope begin (begin path -> restart: link the authored target, take the countdown from its value, register the tick), and the kit's own arrival write re-arms through that link exactly as the reference does - measured payload on the hook ability (slot 36): current 12.0 at 2095 ms, rate 1/s. The 'no cooldown ever arms' claim was a probe artifact: the samples hit a support kit's own zero-armed cooldown cell instead of the hook's, and her countdown was positive (remaining above 6 s) throughout the scenario's window. The press refusal stands on the running-state gate (no stop entry in this export, see above), with the positive countdown as a second, inseparable gate on this route. A ground jump against the armed cell cannot re-arm it (the payload triple is byte-identical across the jump; only the clock consumes it) - pinned in the kit scenario, and the complete countdown lifecycle (activation link, authored-write arm, clock decay, retirement commit, expiry, re-begin re-arm, live-peer isolation) is pinned by the renumbered crate scenario `ability_cooldown_links_at_activation_and_rearms_on_written_value`. The single real cause is that the hook Ability stays RUNNING|PUSHED whose authored stop operand is null — 110 of the pack's 111 abilities hold the authored stop operand (the third of the start/hold/stop triple m_A5F1A77B/m_A368407D/m_8CBD15DA) null; the one exception (graph 0x0255 node 4) is a computed expression (constant 0, logical button 35, entity-scope var 7644) - authored-present, deliberately not evaluated here. No ability wires a stop input (m_stopAbility / m_3B7BED2E, an embedded input-plug struct per STUStatescriptStateAbility.cs - 0 linked pack-wide), the hook Ability (slot 36, node 69) itself carries start button 35 with null hold and null stop operands, and the reference exposes no generic subgraph-terminal release either (the base child_stopped hook is a no-op; its only override belongs to child-script states) - the press ring cannot stop an ability with no stop entry, so the first unsatisfied admission predicate for a second trace is “ability not running”, a result about the exported data rather than a proof about retail client behaviour. The reference answers the second pull with its own component-driver begin of the launch state (grapple.py), which the production lifecycle begin now mirrors as the authored entry. A ground jump on the retired listener is inert: no cooldown move, no trace re-begin (pinned). The state-admission pair is pinned at crate level by the renumbered `stacked_ability_admission_follows_the_condition_and_cooldown_variables` (armed cooldown refused, fresh press starts). The production lifecycle begin restarts the listener as the entry the reference component driver itself uses (`grapple.py`), explicitly not a substitute recast. Along the hook chain the payload-free presentation classes now use the base lifecycle (the hook pull's timed state, the presentation attachment state as the cosmetic-entity variant, and the reference's unconditional effect-action continuation — the earlier position allowlist for that action is retracted), and the map-explosion registration accepts the authored impulse-flag byte on both variants because the dynamic-body world probe decides the no-op. State-group subgraph boxes are membership declarations, not launch edges: the `.01B` export of the hook graph carries no transition-plug edges for any of its fifteen recorded groups (pinned by the runtime state-group tests), so the bare class tag is faithful for this build. The graph bundle schema nonetheless accepts a container entry with serialized begin edges (`{"class":"STUStatescriptSubGraph","links":[…]}`), routes a taken edge through such a box to the contained state, reports a tag-only box loudly, bounded by the plug-depth limit on box cycles, and flags any `{"item":N}` reference without a declared container in the dangling-link report. A runtime-pack composer section serializes container records (class identity validated against the export) and begin edges when the export carries them — this build’s `.01B` export carries none, so the enriched form stays a contract-tested forward-compatible option, not a pending extraction artifact (scratch regeneration only).
+
+### 2026-11-28
+
+- Use the native visible sign branch for the final Eichenwalde attacker spawn when a player switches to defense.
+
+- Publish the locked payload's placed pose before point A opens, and restore the defending team's restricted-entry signs in the final Eichenwalde attacker spawn.
+- Send hero picker changes through the acknowledged controller stream so reopening the picker preserves the map's intro music state.
+
+- Keep Control spawn doors shut through assembly and setup, restore the seven-second slow-motion transition and eight-second round summary, and show the localized next-match notice after saving custom settings during play.
+- Restore custom Control rounds on six 104319 map variants with authored point and room areas, the independent unlock clock, overtime, stage rotation, and acknowledged round and match presentation.
+- Restore custom Hybrid rounds on ten 104319 map variants. Capturing A retires its waypoint and outline, adds time, changes spawn rooms, and hands off to the authored payload route and unlock sequence.
+
+- Restore the custom Assault round on all six 104319 maps. Use map capture volumes and spawn rooms, synchronize the locked setup waypoint and segmented objective HUD, and honor checkpoint time awards and overtime.
+
+- Restore custom Escort objectives from the 104319 route catalog. Send acknowledged checkpoint, cart, door, and HUD state to each viewer, and apply authored route timings, spawn rooms, moving collision, and match cues.
+- Allow Escort attackers to reselect during assembly and spawn when setup begins. Apply live custom-game team changes, show the correct setup heading for each side, and send the cart's pitch on slopes.
+
+- Honor the custom match's immediate, when-full, and manual start rules after the map loads. Restore the host's in-game Start Game Mode, Return to Lobby, and Restart Game actions.
+- Start a solo custom match from the native lobby using the enabled map, saved mode and preset, and host's seat. Reserve one UDP handoff for repeated Start requests.
+- Apply custom-game room and team names, seat changes, and multipart match settings in the native pregame lobby. Refresh the map preview and roster when a settings upload completes.
+- Restore the Game Browser's Create Game button in the native lobby. Send the default King's Row room and host roster, replay the same room on repeated requests, and clear the room on leave.
+- Import legacy Python profiles into native server state and support two local retail clients with separate relay login ports on the same lobby.
+
+- Use the same static hook trace for authored launch hardpoints, including
+  vertical aim below the map origin. A static hit writes a null bone asset.
+  MoveTo accepts that value and keeps the graph's world-space destination.
+- Make the grapple cable constrain the owner's attempted step. A slack cable
+  no longer accelerates a coasting player. Cable impulses now compose with
+  movement and knockback. A synthetic regression covers slack, taut, missing
+  velocity and a stationary corrected pose.
+- Resolve bone-relative StateScript chase destinations against the selected
+  body's model. A 104319 Practice Range replay keeps the map anchor fixed
+  through a quarter turn and retracts the cable to within one millimetre per
+  axis of the rotated reference point. Before the fix it ended 68.52 m from
+  the player horizontally. Original-client rope animation remains unverified.
+- Keep newer owner health pools behind an unacknowledged initial StateScript
+  snapshot. A 104319 regression reproduces pressing Adaptive Shield while the
+  initial HUD still reports 600 health, dropping that snapshot and retrying.
+- Calculate contact from the active character capsule at its actual height.
+  Two vertically separated bodies no longer push each other sideways.
+- Send a landed deployable's team filter without the hero classification bit.
+  Players entering a running room receive existing landed projectiles with
+  current health. A 104319 Minefield cast delivered 15 airborne and 15 landed
+  entities to the caster. An observer joining after arming recovered all 15
+  landed creates and their script snapshots after a lost create packet.
+- Read landed proximity-projectile health, wait times, trigger and damage radii,
+  damage, and knockback from the bound entity graph. Resolve entity-qualified
+  rule identifiers against the creator's mode and hero data. Preserve the
+  terminal hit's ordered tags in the common body death event used by players
+  and bots. Untagged map volumes continue to carry an empty tag list.
+
+### 2026-11-27
+
+- Add a single build and verification command for a private 104319 runtime. It reuses the local client extractors, imports stock model attachment positions, and checks manifest hashes and Practice Range graph data before installing a pack. Repacking preserves emote timing, scalar tracks, greeting durations and StateScript labels.
+
+- Resolve ability knockback from each ModifyHealth node's own vertical, horizontal, or vector expression. Removed fixed knockback values for two Doomfist graphs. The public VM regression exercises the same expressions at different graph IDs.
+- Evaluate grapple flight range, launch speed and tether parameters from the active graph. An unavailable movement sample no longer writes a replacement owner velocity. Keep a form's previous collision capsule and settings together when a wider capsule cannot fit. Original-client swing and contact behavior remain under investigation.
+- Compute ally separation from overlap between live collision capsules, including owners without an attached ability script. Ignore vertically separated capsules and actors excluded from the movement frame.
+- Read grapple launch anchors from the selected body and skin's model hardpoint table. The runtime preparation script imports locally measured reference-pose positions into a new graph bundle. Public fixtures use synthetic coordinates.
+
+### 2026-11-23
+
+- Encode native view tracking in the owner StateScript snapshot using the existing target list codec. The snapshot keeps the selected order and sends an empty list when the view clears. This fixes the owner script stop observed when the active tracker entered the playtest snapshot. Passed 599 library tests, a prepared 104319 wheel check and target codec round trip, and Clippy.
+
+- Keep a completed NPC projectile launch retryable while its source is live and its delivery grace period is open. A loss report can arrive after a short flight has already ended. Record remote projectile sends, acknowledgements, and losses in the opt-in playtest capture. Passed 598 library tests, the prepared 104319 encrypted two-team launch and firing-lane interception checks, and Clippy.
+
+- Read an optional weapon terrain category from the validated expanded map collision cache. Use it for point hits and projectile sweeps through detailed meshes that coexist with mover proxies. A local 104319 replay cleared 32 recorded Practice Range shots at one hollow prop and retained 11 blockers at a second prop across three candidate categories. The native category still needs confirmation because those categories differ on base map geometry. Passed 598 library tests, two prepared map collision checks, and Clippy.
+
+- Synchronize the current and maximum owner HUD health with settled health pools after damage, healing, and death. Keep hit-time target facts frozen for weapon events. Passed 902 library tests, two prepared 104319 replays for player splash and firing bot return, and Clippy.
+
+- Send continuous owner movement corrections for any hero whose runtime supplies a movement projection. Keep contact and scripted-motion corrections available to bodies without that projection. Passed 597 library tests, the prepared Particle Cannon owner correction replay, and Clippy.
+
+- Rotate remote movement records per viewer when a packet can only carry part of the actor list. Keep walking velocity and throttle updates flowing to later NPCs during sustained reliable traffic. Passed 597 library tests, the prepared firing-bot recovery replay, and Clippy.
+
+- Replan a patrol after combat displacement from its resolved landing position to the existing authored waypoint or waiting spot. The shared map navigator routes around obstacles and the ordinary patrol mover publishes return strides. Passed 596 library tests, the prepared firing-bot recovery replay, and Clippy.
+
+- Keep transmitted NPC projectiles active when the shooter body retires. Observer delivery still retires them on flight completion and cancels launches that were never sent. The opt-in playtest capture records NPC projectile terminal points, direct contacts, and query failures. Passed 596 library tests, the prepared NPC interception replay, and Clippy.
+
+- Retire a dead bot's overhead nameplate from its observer projection while retaining the parent script for death presentation. Discard an unsent live introduction and retry removal in delivery order. Passed 595 library tests, the prepared encrypted nameplate replay and respawn-presentation check, and Clippy.
+
+- Keep the owner StateScript running through repeated greetings and healing callouts. Sample the authored eye origin and heading for target tracking, and deliver parameterless routed notifications to their local listeners when no room route is available. Passed 899 library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Dispatch ready communication-wheel selections and validated spray reports without waiting for another movement command. Keep confirmed selections tied to their original command view and wait for future commands. Passed 595 library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Use the attacking body's sampled position for directional damage feedback when a scripted hit has no weapon geometry. The victim still receives the actual settled loss, and scripted hits leave the surface normal unset. Passed 595 library tests, the 104319 received-damage schema check, and Clippy.
+
+- Sample radius, height, and eye height from the same historical posture when rewinding hitscan. Use a measured crouched hurt profile when supplied and the sampled mover capsule otherwise. Passed 595 library tests, the two prepared bot and projectile checks, and Clippy.
+
+- Use calibrated combat volumes for a projectile owner's self-splash, matching enemy and NPC target selection. Aim the prepared rifle-respawn replay through the target's calibrated head, where the existing critical assertions apply. Passed 594 library tests, both prepared rifle respawn and projectile self-splash checks, and Clippy.
+
+- Publish weapon damage to NPC health through the shared room queue, so the shooter and observing clients receive the same settled health. Keep the hit marker and elimination notices scoped to the shooter. Passed 593 library tests and the prepared encrypted nameplate check. The prepared rifle-respawn check reports the same body-hit versus critical-hit mismatch on the baseline and this change.
+
+- Broadcast settled field healing through room health updates so the affected ally and other observers receive the same values. Preserve pending updates on zero-heal pulses and retire stale updates on body replacement. Adapted the Phase 2 change from `a25a1402`. Passed 592 library tests, the prepared ally health and encrypted field checks, and Clippy.
+
+- Suppress room-wide hurt voice for NPC-versus-NPC damage while keeping player damage feedback. Synchronize stock NPC HUD health after both scripted and area healing. The prepared encrypted replay now requires the staged nameplate on each allied bot as well as on the enemy target. Passed 592 library tests, three prepared 104319 checks, and Clippy.
+
+- Gate owner movement against remote player capsules on the same creation acknowledgment used for weapon targeting. The room replay covers missing and acknowledged delivery with and without an owner StateScript. Passed 592 library tests and Clippy.
+
+- Route authored NPC walk requests through the shared static navigator, with one cached route per destination. Collision-resolved steering follows the waypoints while preserving aim. Clear the route on request exit or body displacement. Passed 592 library tests including the synthetic wall detour, two prepared bot return replays, and Clippy.
+
+- Publish NPC walk input from the horizontal travel resolved by the mover. Purely vertical motion releases walking input while preserving the last input frame and aim. The prepared knockback replay checks outgoing locomotion during the trip back and input release at the destination. Passed 592 library tests, two prepared bot return replays, and Clippy.
+
+- Select map ray and projectile geometry as a pair. Missing or rejected expanded caches use the movement geometry for both, preserving radius-aware projectile sweeps even in rooms without character movement contacts. Passed 591 library tests, two 104319 map checks covering expanded and fallback caches, and Clippy.
+
+- Sweep projectiles using their authored terrain radius without character movement padding. The shared gap fixture reproduces a small projectile stopped by the previous minimum radius and verifies that a wider projectile still strikes the edge. Passed 591 library tests, two prepared collision and NPC projectile checks, and Clippy.
+
+- Keep a projectile's sweep radius in world units at nonuniformly scaled or mirrored meshes in the expanded combat cache. Prepare the scaled vertices once per mesh and scale, and retain their face filters. A synthetic gap fixture checks a point ray, a grazing projectile, and a projectile that clears the gap. Passed 591 library tests and the prepared 104319 combat cache check.
+
+- Admit placed meshes to expanded combat sweeps using the union of their face categories. Individual faces retain their authored filters. The synthetic gap and placement tests cover the sweep and ray behavior; movement keeps its proxy mask. Record the equivalent Practice Range main-mesh selection under the current weapon category. Passed 590 library tests, the prepared 104319 cache check, and Clippy.
+
+- Extend the prepared Practice Range firing lane to check that a living blocker prevents victim feedback and that a later NPC impact delivers the settled origin and surface normal after the blocker dies. Record the native hit-position transform and remaining material and reaction bindings.
+
+- Preserve the first target surface point and outward normal for hitscan and projectile impacts. Keep the projectile centre for flight completion and send the normal in the opt-in victim feedback event. Splash keeps its blast origin, and the hit-position field awaits a verified coordinate binding. Passed 825 library tests, the prepared 104319 victim-message replay, and Clippy.
+
+- Resolve literal contact-set states from their authored resource, source and synchronized target binding. Player and NPC hosts share the state path, with the target list refreshed by the existing VM watcher. Passed 824 library tests, Clippy, and a prepared 104319 replay that loads two distinct contact sets. The full Junkenstein room replay stops at map setup because the local catalog lacks spawn rows.
+
+- Send the settled weapon origin in the opt-in victim damage feedback event. The client uses this world point for view-relative direction. The synthetic and prepared 104319 replays verify victim-only delivery, and the synthetic replay also checks neutral fields for damage without weapon geometry. Passed 823 library tests and Clippy.
+
+- Identify the native emote exit operand as a voice category, and extend the prepared wheel replay to verify that repeated use replaces the cosmetic preload. Immediate release of the preload on interruption remains open.
+
+- Refine the English and Simplified Chinese README status and contribution sections around shared hero behavior, completed infrastructure, and reproducible gameplay reports.
+
+- Project authored self-targeted playback messages through reliable body actions. Reevaluate animation transitions when their watched values change, and preserve the emote parent continuation when the native script-category service is absent. The prepared wheel replay acknowledges playback in both streams and verifies that the authored interruption removes the emote and its aim lock. Passed 823 library tests and Clippy.
+
+- Preserve the self-targeted emote auxiliary state when the headless VM has no native presentation service. The prepared 104319 wheel replay now starts the emote without public diagnostics and encodes its activation in owner and observer snapshots. Passed 822 library tests and Clippy.
+
+- Resolve the authored emote pitch operand and admit the linked zero-width aim lock by its field and wire shape. Use the existing mover aim path and release each state-owned claim on exit. Passed 822 library tests, the prepared wheel replay at nonzero yaw and pitch, and Clippy. The auxiliary emote presentation state still requires a native lifecycle binding.
+
+- Preserve contact points and incoming directions for direct weapon impacts and the blast origin for splash damage. Expose the captured geometry in the optional Inspector playtest settlement trace. The victim notice keeps neutral vectors until the client field roles are verified. Passed 822 library tests, the prepared 104319 victim-message replay, and Clippy.
+
+- Apply the authored vertical launch bias to NPC direct projectiles before sweeping for collision. Share the existing player calculation and preserve the base heading for weapons without the field. Passed 822 library tests, the prepared Practice Range firing-lane replay, and Clippy. Documented the multikill cue gates and their remaining room bindings.
+
+- Bind multikill target-tag exclusions from the authored filter linked to the configured cue switch. Excluded targets keep their ordinary elimination feedback without advancing or extending the announcer streak. Passed 821 library tests, both prepared multikill replays, and Clippy.
+
+- Match the shared 104319 elimination graph at the multikill deadline. Kills on that frame still select cues from the old streak, and the finishing wait invalidates their attempted restart. The next frame starts a fresh streak. Passed 821 library tests, the prepared two-second announcer replay, and Clippy.
+
+- Retire observer projectile volleys whose flights are all due even when the launch packet has no acknowledgement yet. Stop launch retries before releasing the referenced entities. Keep independent retirement for acknowledged pellets. Passed both observer delivery cases, 821 library tests, and Clippy.
+
+- Cover bot projectile interception on an authored Practice Range firing lane. The prepared replay checks that the front bot takes the impact and the player behind it stays unharmed. In the same lane, a shot already in flight reaches the player if the front bot dies before contact. Both impacts coincide with observer projectile completion. The prepared lane and controlled stock-bot projectile regressions passed.
+
+- Resolve each pellet of an authored uniform-cone hitscan volley with its own deterministic direction. One shot report still owns the volley, so pellet expansion leaves the existing ammunition and cadence logic intact. Passed 820 library tests and the prepared 104319 ring-spread and burst-falloff replays. The full Tracer startup probe remains blocked by four existing StateScript initialization diagnostics.
+
+- Resolve every pellet from authored ring-spread hitscan volleys using the same direction generator for players and NPCs. Each pellet uses the shared collision and damage path while the original shot determines ammo and cadence. Passed 819 library tests, the prepared 104319 ring-spread and burst-falloff regressions, and Clippy.
+
+- Verify the authored Cassidy alternate-fire burst through room hitscan and HP settlement at 15, 20, 30, 40, and 55 metres. The controlled six-contact burst deals 195 damage at 30 metres and 90 at the two far distances against a fresh 200 HP bot. Passed the prepared 104319 regression and 818 server and StateScript library tests.
+
+- Admit delayed spray use reports for up to two seconds of body simulation after a matching owner frame was transmitted. Keep the bounded send history with the body generation, and match the script instance start and unlock before dispatching to the authored listener. Passed 515 server and 303 StateScript library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Preserve an attached spray's entity, local point and normal, and optional anchor key in the owner and observer payloads. Reference fixtures cover root and keyed attachments and preserve static placement bytes. Live map ray queries still return static hits. Passed 514 server and 303 StateScript library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Project sprays from the confirmed command view, preserving the first command frame when the reliable wheel message is retried. Use bounded body pose history for eye position and aim, falling back to the current view when the pose is unavailable. Reuses the behavior contract introduced by Aetheria-ona on Python. Passed 514 server and 303 StateScript library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Synchronize the authored cosmetic resource state when its readiness output has no links. The client retains its existing resource wait and release lifecycle while owner and observer streams carry ordinary activation and removal. Passed 513 server and 303 StateScript library tests, the prepared 104319 wheel regression, and Clippy. Connected readiness outputs still require a completion signal.
+
+- Activate the authored emote animation-mode state through the ordinary owner stream. The owner receives activation and removal with an empty payload. Observer delivery omits the local state. Passed 513 server and 303 StateScript library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Register authored animation blend-tree states through the shared StateScript link codec. Preserve overlapping state order and remove stale links when a state or graph exits. The prepared 104319 wheel replay verifies entry to the blend-tree state and its authored output. Passed 512 server and 303 StateScript library tests and Clippy.
+
+- Preserve the shared StateScript auxiliary presentation state's child and exit links when the server has no auxiliary view owner. The authored emote branch now enters this state. Passed 512 server and 302 StateScript library tests, the prepared 104319 wheel replay, and Clippy.
+
+- Describe Practice Range combat in terms of shared StateScript behavior and clarify the protocol contribution entry point in both READMEs.
+
+- Implement the shared StateScript CycleIndex action used by weapon cycling and the emote weapon branch. Evaluate each wrapped candidate in its own predicate context and preserve the authored fallback and output. Passed 512 server and 302 StateScript library tests, Clippy, and the prepared 104319 wheel replay. Four independent emote presentation states remain unsupported.
+
+- Resolve equipped emote animation aliases and blend trees from optional local untagged emote tables. The shared cosmetic query rejects unavailable owners and uses the same slot rules for sprays and emotes. The prepared 104319 wheel replay starts the authored emote graph and verifies the equipped blend tree was bound. Passed 512 server, 301 StateScript and 10 runtime library tests and Clippy. Emote presentation still reaches unsupported native states and an action.
+
+- Resolve equipped communication wheel voice slots from optional local voice effect metadata. Recognize the authored pulse by its client branch shape and reuse the skin-aware actor voice catalog and reliable room cue queue. An admitted room cue suppresses the matching client pulse. Passed 512 server, 300 StateScript and 10 runtime library tests, Clippy, and the prepared 104319 voice wheel replay with both optional catalogs.
+
+- Route typed spray use reports to the current body's matching authored instance. Verify the report against the active placement and feedback pulse. The prepared replay now exercises the native one-second cooldown without editing VM variables and verifies that a miss invalidates the previous report. Passed 512 server and 300 StateScript library tests, the prepared 104319 wheel replay, and Clippy. Delayed reports for replaced placements and voice-line use reports remain open.
+
+- Follow authored continuations for the three communication wheel classes that inherit the 104319 base Action. The prepared wheel replay now completes the solo callout and encodes and acknowledges the static spray placement in owner and observer deltas. Passed 511 server library tests and 300 StateScript library tests. Moving spray attachments and client cosmetic use reports remain open.
+
+- Implement the authored spray placement state's static surface query and owner and observer payload. The prepared replay uses the supplied eye ray and authored reach, skips movement-only geometry, and clears the placement on a miss after reopening the authored input gate. Passed 511 server and 299 StateScript library tests, the prepared 104319 wheel probe, and Clippy. The stock success path still reaches unsupported action STU_71FE9852 before live snapshot delivery. Moving surfaces and cosmetic use reports remain open.
+
+- Resolve authored emote, voice-line and spray selections through shared 104319 slot tables. The spray asset expression now reads the current body's equipped slot. A prepared 104319 wheel replay confirms that a selected spray reaches the expected slot in the authored graph. Spray surface placement and emote or voice playback remain separate work. Passed 511 Inspector-enabled server tests, 297 default StateScript library tests, and Clippy.
+
+- Replicate the selected hero's equipped sprays and emotes on the player controller with each possession. Keep saved slot order and explicitly clear unequipped slots when changing heroes. Passed 511 Inspector-enabled server tests, including the byte-exact cosmetics component fixture, plus the prepared 104319 wheel binding probe and Clippy.
+
+- Keep each elimination streak on its live player body. A replacement using the same network entity ID starts a fresh streak. Add a synthetic StateScript regression for elimination-style message actions at the restartable Wait deadline. Keep the authored two-second window. Passed 509 Inspector-enabled server tests, 296 StateScript library tests, and the prepared 104319 multikill replay.
+
+- Record authored owner ammo writes in the bounded playtest log. The prepared 104319 rifle tap check now covers a lost press update followed by the authoritative ammo count on release. Passed 509 Inspector-enabled server tests. Original-client HUD timing remains open.
+
+- Retire each observed NPC projectile at its own authoritative flight end. A projectile that hits a nearby body is removed independently of the other projectiles in its volley, with separate destroy retries. Passed 509 Inspector-enabled server tests and a prepared 104319 check in which the opposing robot in front took damage and shielded the player behind it. Original-client projectile presentation still needs a playtest.
+
+- Reorganize both README editions around the Rust developer preview, contributor entry points, and an animated Web Scene Inspector capture made with synthetic data. Update the branch guide to reflect the current default and the status of the Python reference.
+
+- Apply the existing per-observer bot respawn acknowledgement to owner movement contacts. A replacement cannot block its observer from moving through its capsule until the create and required respawn script baseline arrive. Passed 509 Inspector-enabled server tests and the prepared 104319 stock respawn projection and encrypted bot replacement checks. Original-client timing remains open.
+
+- Identify the cache mesh, hull or map placement behind a blocking player hitscan ray in the Inspector. Placement hits carry the original cache placement index, model index and mode group. Passed 509 Inspector-enabled server and 69 collision library tests. Weapon ray admission stays unchanged while the original-client filter is investigated.
+
+- Move the default patrol policy to a room-local StateScript graph. The graph chooses waits and cyclic route slots. Rust continues to drive map navigation, facing, collision, and movement. Lua overrides and hot reload now require the optional `lua-debug` feature. Passed the default workspace suite, the 519-test Lua debug server suite, and the prepared 104319 roster and patrol-frame comparison for all 15 Practice Range bots.
+
+- Use the combined geometric radius when upright actor capsules sweep against one another. The shared solver blocks grazing penetration and allows tangent motion to continue. Existing team and collision-participation rules still select the blockers. Passed 519 server and 69 collision library tests. Original-client collision prediction and the remaining Practice Range shot blockers still need playtest evidence.
+
+- Freeze the shot's authored presentation values without carrying over live stack bindings from another state. Observer projectile launch waits for a snapshot that acknowledges those literal values. The normal projection restores live bindings after the launch. Passed 519 server tests and the 104319 firing projection check for both bot teams.
+
+- Return grounded NPCs to authored steering when their residual knockback velocity quantizes to zero. A newly applied impulse still moves the body, and airborne actors keep their falling motion. Passed 519 server tests and the prepared 104319 firing-bot walk-back check.
+
+- Record the geometry source, collision mask, material and normal of a player's blocking world hit in the existing bounded Inspector ray history. A shot through an opening keeps its ordinary actor-hit or miss record. Passed 518 server tests, including gap, wall, and geometry-source coverage.
+
+- Sample player capsules again before the NPC movement phase. NPC sweeps now encounter the player's resolved position from the same room tick. Passed 518 server tests, including a regression that reproduces overlap with the earlier snapshot, and the prepared 104319 check for the firing bot's return after knockback. Original-client contact prediction remains open.
+
+- Apply authored circular spread to direct hitscan volleys with a supported ramp. Sample spread at each round's authored time and seed its direction with the raw volley state slot. Each ray computes damage using its own hit distance. Passed 517 server and 295 StateScript library tests plus the prepared 104319 check for Cassidy's six directions and damage at 15, 30, and 50 metres. Original-client aim agreement and optional between-shot decay remain open.
+
+- Route context-free communication wheel selections to the current player's authored body VM when the prepared catalog contains the selected asset. Keep the client's confirmation flag and the existing reliable-order, possession and body-generation checks. Passed 516 server library tests and a prepared 104319 check that drives both authored receivers through the live runtime entry and produces a callout in a solo room. Contextual requests and original-client presentation remain open.
+
+- Time remote projectile retirement from the send frame of the acknowledged launch. Keep the encoded launch and projectile IDs stable across loss. Passed 516 server library tests, including a lost launch, a later retry, and retirement timed from that retry's send frame. Original-client impact presentation remains open.
+
+- Hold scripted bot replacements out of a player's weapon queries until that player acknowledges the first observer script snapshot. Hitscan and projectile flight share this admission rule. The transport fixture covers two observers at different delivery stages and retry after a lost snapshot. Passed 516 server library tests and both prepared 104319 checks for the initial spawn animation snapshot and the death-to-respawn nameplate. Original-client respawn animation and physical contact still need verification.
+
+- Send a bounded owner correction when an opposing actor actually clips or redirects ordinary movement, including on bodies without an active owner script. The headless regression checks both scripted and detached bodies and confirms allied pass-through does not trigger this correction. Passed 515 server library and 68 collision tests. Original-client movement and allied separation remain open. Added Practice Range acceptance cases for the reported combat, animation, geometry, and communication-wheel gaps.
+
+- Preserve the active multikill count and its expiry when an older elimination settles late. Independent eliminations at the same settlement frame still advance the count.
+
+- Verify multikill restart and expiry with the local prepared two-second combat voice catalog. Headless coverage checks double and triple cue delivery when each adjacent kill is just inside the window, then checks a reset just outside it. The synthetic catalog uses the same rehearsal. Exact expiry ordering and original-client playback remain unverified.
+
+- Correlate authored combat presentation with owner delivery in the opt-in Inspector playtest capture. Log the selected effect and the acknowledged action serial so server selection, network receipt, and original-client playback can be checked independently. The default build check and all 520 Inspector library tests passed, with the library tests run serially after two parallel loopback timeouts.
+
+- Extend the prepared final-blow presentation regression to a projectile flight. Both a hitscan final blow and a projectile that collides with the training bot queue one owner effect and retain it through a lost delivery.
+
+- Verify final-blow presentation through prepared practice-room damage, the player's running VM, and normal owner egress. A lost packet leaves the cue unacknowledged. Recovery acknowledges the same single action, and a nonlethal hit produces no elimination action.
+
+- Add the Inspector option `ORPHEUS_PLAYTEST_ELIMINATION=1` to queue the authored elimination effect on a room-confirmed enemy final blow. Select the shared receiver by its message contracts, and give it the defeated body's settled tag data. Passed 520 Inspector library tests and the prepared 104319 checks for shared effect selection and stationary-bot hits over encrypted UDP. Original-client playback, assist credit, the other elimination audio layers, and authentic multikill timing still need verification.
+
+- Load authored target tags for stationary bots even when they have no running script, preserve those base tags across respawn, and reuse active script tag effects when available. Skip optional hit presentation when the target facts are unavailable. Passed 520 Inspector library tests and the two prepared 104319 checks for stationary-bot hits over encrypted UDP and authored effect selection. Original-client Practice Range logs confirm repeated Soldier: 76 body hits and critical hits on the previously affected bot without the owner VM stopping. Elimination audio is still inaudible in that playtest.
+
+- Add an Inspector playtest path from settled weapon damage to the authored hit effects. Select the recipient by the native message parameter contract and supply the variants explicitly through ORPHEUS_PLAYTEST_HIT_VARIANT. Passed 520 Inspector library tests, the prepared shared-graph probe, and the prepared UDP nonlethal hit and nameplate regression with the playtest enabled. The retail source of the variant and original-client audio acceptance remain pending.
+
+- Capture networked StateScript effects with literal effect assets and an authored owner selector through the existing short-action stream. Capture the action's declared variables at execution for stable retries. Passed 520 Inspector library tests, including owner and observer loss and retry checks. Prepared 104319 tests exercise the six hit-effect variants and verify that an absent hit variant parameter selects the zero branch. They also verify which elimination effect the authored graph chooses for final-blow and nonfinal credit in two modes. Original-client playback and combat message integration remain pending.
+
 ### 2026-11-22
+
+- Add an opt-in Inspector playtest for native received-damage feedback after a nonlethal player health loss. Route it only to the victim's current body and keep it separate from the shooter's hit notice. Keep direction vectors neutral pending client verification. The victim-only routing and wire payload passed the synthetic and prepared 104319 schema regressions.
 
 - Integrate the Practice Range combat changes and keep shared health settlement responsible for contact, NPC attribution, and settled impact metadata. Keep projectile distance falloff and critical scaling in the same calculation. Prepared 104319 probes cover NPC firing and projectile damage with the firing-graph runtime pack. Original-client animation and audio acceptance remain pending.
 

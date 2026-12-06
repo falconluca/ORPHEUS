@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "case_id": "zero-motion-curve-v1",
+  "evidence": "rust-synthetic",
+  "input": {
+    "graphs": [
+      4100,
+      6241
+    ],
+    "impulse": [
+      18.0,
+      11.0,
+      -7.0
+    ],
+    "curve": {
+      "$": "STUAnimCurve",
+      "m_compiled": {
+        "$": "STUAnimCurveCompiled",
+        "m_timeKeys": [
+          0,
+          1
+        ],
+        "m_valueKeys": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "expected": {
+    "velocity_override_operations": 0,
+    "curve_state_active_after_ms": 1600,
+    "unknown_nonzero_curve": "unsupported"
+  },
+  "native_reference": {
+    "build": 104319,
+    "state": "STU_1E356736",
+    "curve_query_rva": "0x00D31810",
+    "limitation": "Native curve registration/queries inspected; nonzero curve semantics remain unsupported."
+  }
+}

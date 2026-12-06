@@ -2,6 +2,76 @@ use super::{policy::*, *};
 use crate::script_control::LEGACY_PROJECTILE_CONTROL;
 
 #[test]
+fn npc_direct_projectile_uses_the_resolved_launch_lift_in_its_sweep() {
+    use crate::script_expr::{EmptyContext, evaluate};
+    use serde_json::json;
+
+    let mut fields = json!({
+        "m_projectileSpeed": 30, "m_projectileLifetime": 2,
+        "m_5EC1EB38": {
+            "$": "STU_239B571E",
+            "m_22CE7F30": {"$":"STUConfigVarDynamic", "m_identifier": 42}
+        }
+    });
+    let shot = script_init::ShotEvent {
+        entity: 0xc000_1000,
+        instance: 1,
+        graph: 44,
+        raw_state: 3,
+        frame: 100,
+        time_ms: 0,
+        activation: 1,
+        activation_ms: 0,
+        ordinal: 0,
+    };
+    let forward = [0.0, 0.0, 1.0];
+    let mut resolve = |config: &Json| {
+        if config["m_identifier"] == 42 {
+            Ok(Value::Float(0.125))
+        } else {
+            evaluate(config, &mut EmptyContext)
+        }
+    };
+    let mut projectile = projectile_pattern(&fields, forward, &shot, 22, &mut resolve)
+        .unwrap()
+        .launch(shot.entity, 1, [0.0; 3], shot.frame)
+        .next()
+        .unwrap();
+    let mut swept = None;
+    projectile
+        .flight
+        .advance(shot.frame + 1, &[], |_, direction, _| {
+            swept = Some(direction);
+            Ok(None)
+        })
+        .unwrap();
+    let [x, y, z] = swept.unwrap();
+    assert_eq!(x, 0.0);
+    assert!((y / z - 0.125).abs() < 1e-7);
+    assert!((y * y + z * z - 1.0).abs() < 1e-7);
+
+    assert!(
+        projectile_pattern(&fields, forward, &shot, 22, &mut |cfg| {
+            if cfg["m_identifier"] == 42 {
+                Err(crate::script_expr::EvalError::MalformedConfig(
+                    "test launch lift",
+                ))
+            } else {
+                evaluate(cfg, &mut EmptyContext)
+            }
+        })
+        .is_none()
+    );
+    fields["m_5EC1EB38"]["m_22CE7F30"] = Json::Null;
+    assert_eq!(
+        projectile_pattern(&fields, forward, &shot, 22, &mut resolve)
+            .unwrap()
+            .directions,
+        [forward]
+    );
+}
+
+#[test]
 fn authored_pose_queries_read_live_npc_pose_with_static_fallback() {
     let (graphs, _, definition, _) = fixture(false);
     let gate = EnemyGate {
@@ -539,7 +609,7 @@ fn shared_flashbang_targeted_message_contract() {
         assert!(!world.send_message(
             invalid_site,
             invalid_target,
-            junkenstein_messages::FLASHBANG_HIT,
+            crate::pve_encounter::messages::FLASHBANG_HIT,
             &invalid_params
         ));
     }
@@ -547,7 +617,12 @@ fn shared_flashbang_targeted_message_contract() {
         MAX_INIT_WORK,
         DefenderMessage::flashbang(site, target, &params).unwrap(),
     );
-    assert!(!world.send_message(site, target, junkenstein_messages::FLASHBANG_HIT, &params));
+    assert!(!world.send_message(
+        site,
+        target,
+        crate::pve_encounter::messages::FLASHBANG_HIT,
+        &params
+    ));
     world.control_records.defender_messages.truncate(1);
     let request = world.control_records.defender_messages.pop().unwrap();
     assert_eq!(request.source, source);
@@ -681,7 +756,7 @@ fn shared_self_damage_clock_contract() {
             ("corpse_due_frames", true),
         ] {
             assert_eq!(
-                crate::junkenstein_host::common_corpse_due(
+                crate::pve_encounter::host::common_corpse_due(
                     0x02e0_0000_0000_0175,
                     world.vitals.death().map(|death| death.frame),
                     frame + contract[key].as_u64().unwrap() as u32,
@@ -1383,7 +1458,10 @@ fn authored_boss_intro_end_releases_the_paired_controller_facing() {
             .collect::<Vec<_>>(),
         [
             (binding.body, BOSS_INTRO_ENDED),
-            (binding.body, junkenstein_messages::RESET_HIGHLIGHTS)
+            (
+                binding.body,
+                crate::pve_encounter::messages::RESET_HIGHLIGHTS
+            )
         ],
     );
     scripts.advance(&graphs, &binding, &mut vitals, 5).unwrap();
@@ -2277,7 +2355,7 @@ fn enemy_registries_validate_owners_and_preserve_priority_order() {
     );
     assert_eq!(
         world.entity_filter_flags(source, binding.body),
-        Some(0x1000001)
+        Some(0x1000001 | crate::game_combat::DAMAGEABLE_BODY_MASK)
     );
     world.vitals.damage(
         1000.0,
@@ -2300,4 +2378,57 @@ fn enemy_registries_validate_owners_and_preserve_priority_order() {
         Some(200.0)
     );
     assert_eq!(world.add_wave_health(wave_site, 750.0), Some(None));
+}
+
+#[test]
+fn enemy_recipient_hostility_preserves_roster_and_unavailable_relationships() {
+    let contract: Json = serde_json::from_str(include_str!(
+        "../../../fixtures/behavior/support-status-hostility-v1.json"
+    )).unwrap();
+    for case in contract["cases"].as_array().unwrap().iter()
+        .filter(|case|case["free_for_all"]==false) {
+        let (graphs,_,definition,_) = fixture(false);
+        let source = 0xa000_0201;
+        let binding = EnemyBinding {
+            mode_voice_set:None,body:0xc000_1000,controller:0xc000_1001,
+            hero:definition.hero,pair:graphs.enemy_pair(definition.hero).unwrap(),
+            mode:0x0230_0000_0000_0003,mode_variables:Arc::default(),
+            team:case["recipient_team"].as_u64().unwrap() as u8,skin:None,
+            pose:Movement::default(),gate:None,frame:10,now_secs:0.,
+            spawn_anchors:None,retired_entities:Arc::new(BTreeSet::from([0xa000_0300])),
+            spatial_frame:None,roster:Some(Arc::new(vec![EnemyTarget {
+                hero:None,filter_flags:None,tags:Default::default(),health:None,velocity:None,
+                entity:source,team:case["source_team"].as_u64().unwrap() as u8,
+                pose:TargetPose {feet:[0.;3],height:1.8,radius:0.35,eye:1.55},
+                alive:true,script_state:crate::script_entity_state::EntityScriptState::Absent,
+            }])),
+        };
+        let mut behaviors = IndexMap::new();
+        let mut controls = AiControlRecords::default();
+        let mut messages = VecDeque::new();
+        let mut retirement_requested = false;
+        let mut target_tag_effects = TargetTagEffects::default();
+        let mut vitals = definition.pools.vitals();
+        let empty = Variables::new();
+        let world = EnemyWorld {
+            retirement_requested:&mut retirement_requested,binding:&binding,graphs:&graphs,
+            vitals:&mut vitals,body_variables:&empty,controller_variables:&empty,
+            behavior_records:&mut behaviors,control_records:&mut controls,
+            messages:&mut messages,target_tag_effects:&mut target_tag_effects,
+        };
+        let site = Site {entity:binding.body,instance:1,graph:1,node:Some(1)};
+        let expected = Some(case["hostile"].as_bool().unwrap());
+        assert_eq!(world.entities_hostile(site,source,binding.body,false),expected,"{case}");
+        assert_eq!(world.entities_friendly(site,source,binding.body,false),expected.map(|hostile|!hostile));
+        assert_eq!(world.entities_friendly(site,source,0,false),None);
+        assert_eq!(world.entities_friendly(site,source,0xa000_0300,false),None);
+        assert_eq!(world.entities_friendly(site,source,0xa000_ffff,false),None);
+        assert_eq!(world.entities_friendly(site,source,binding.body,true),None);
+        assert_eq!(world.entities_hostile(site,binding.body,source,false),expected,"{case}");
+        assert_eq!(world.entities_hostile(site,binding.body,binding.body,false),Some(false));
+        assert_eq!(world.entities_hostile(site,source,0,false),Some(false));
+        assert_eq!(world.entities_hostile(site,source,0xa000_0300,false),Some(false));
+        assert_eq!(world.entities_hostile(site,source,0xa000_ffff,false),None);
+        assert_eq!(world.entities_hostile(Site {entity:binding.controller,..site},source,binding.body,false),None);
+    }
 }

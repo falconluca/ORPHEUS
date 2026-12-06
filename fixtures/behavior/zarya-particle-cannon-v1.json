@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "case_id": "zarya-particle-cannon-v1",
+  "source": {
+    "basis": "Synthetic aim and trigger inputs against the prepared 104319 Practice Range."
+  },
+  "evidence": "rust-headless-prepared",
+  "inputs": {
+    "target_distance": 4.0,
+    "primary_frames": 12,
+    "release_frames": 24,
+    "secondary_frames": 1
+  },
+  "expected": {
+    "living_target_loses_health_during_primary": true,
+    "secondary_projectile_retires_after_impact": true,
+    "same_target_loses_more_health_from_secondary": true
+  }
+}

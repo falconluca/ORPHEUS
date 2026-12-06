@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "case_id": "lucio-movement-v1",
+  "build": 104319,
+  "hero": "Lúcio",
+  "ordinary_speed": 5.5,
+  "speed_song_bonus": 0.25,
+  "amplified_bonus": 0.6,
+  "client_acceptance": "pending",
+  "wall_lane": {
+    "feet": [
+      93.2509068442,
+      -3.9,
+      48.2691097641
+    ],
+    "tangent": [
+      0.5784747111,
+      0.0,
+      -0.8157003179
+    ],
+    "outward": [
+      -0.8157003179,
+      0.0,
+      -0.5784747111
+    ]
+  },
+  "scenario": "Compare a held jump along a tall wall, a jump beyond wall reach and running on the ground. Measure Crossfade and Amp It Up on the caster, a teammate and an opponent, then move the caster beyond aura range and back."
+}

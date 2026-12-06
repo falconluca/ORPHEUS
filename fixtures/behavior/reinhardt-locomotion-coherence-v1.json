@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "scope": "Delivered locomotion inputs and movement clocks; native stride rendering remains unverified",
+  "hero": "Reinhardt",
+  "shield_graph": 149,
+  "shield_stack_pos": 133,
+  "shared_graph": 455,
+  "slow_mod_pos": 152,
+  "entity_slow": 23184,
+  "slot": 0,
+  "wire_scale_slot": 12,
+  "expected_held_fraction": 0.7,
+  "input": {
+    "forward": 127,
+    "warmup": 60,
+    "raise": 105,
+    "hold_settled": 130,
+    "release": 180,
+    "release_settled": 200,
+    "stop": 235,
+    "finish": 260
+  },
+  "schedules": [
+    {
+      "name": "one",
+      "batch": 1,
+      "period": 1,
+      "lead": 0
+    },
+    {
+      "name": "two",
+      "batch": 2,
+      "period": 2,
+      "lead": 0
+    },
+    {
+      "name": "one-lead",
+      "batch": 1,
+      "period": 1,
+      "lead": 4
+    },
+    {
+      "name": "two-lead",
+      "batch": 2,
+      "period": 2,
+      "lead": 4
+    }
+  ],
+  "drop_world_send_ordinals": [
+    47,
+    62
+  ],
+  "owner_and_observer": true,
+  "assertions": [
+    "Real command ingress and room sample_observer_clock hook",
+    "Actual delta position integrates received velocity on the command clock",
+    "Owner correction record frame preserves command history",
+    "Observer record uses packet/room clock and separately reports command-to-room ratio",
+    "Current and historical throttles plus input timestamp are independently decoded",
+    "Owner slow binding and observer resolved23184 are received after packet loss",
+    "Authored slot0 evaluates0.7 once; slot12 remains default1",
+    "Release restores1; no claim of native stride rendering"
+  ]
+}

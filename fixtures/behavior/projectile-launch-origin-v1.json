@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.authored-launch-origin.v1",
+  "target_build": 104319,
+  "scope": "Synthetic owner volleys; server flight and native launch share the sampled origin. Original-client muzzle alignment and rendering remain manual acceptance.",
+  "evidence": "104319 D62020 reads launch+0x28 (m_1C78B91C); AE709F selects D80AD0; D81494..C0 transform its vector by the body matrix and translation. D81530 is the muzzle fallback.",
+  "body_position": [
+    10,
+    2,
+    30
+  ],
+  "fallback_origin": [
+    10,
+    3.55,
+    30
+  ],
+  "cases": [
+    {
+      "name": "north local offset",
+      "yaw": 0,
+      "offset": {
+        "$": "STUConfigVarVec3",
+        "m_value": {
+          "X": 0.25,
+          "Y": 1.25,
+          "Z": -0.5
+        }
+      },
+      "origin": [
+        10.25,
+        3.25,
+        29.5
+      ]
+    },
+    {
+      "name": "east local offset",
+      "yaw": 16384,
+      "offset": {
+        "$": "STUConfigVarVec3",
+        "m_value": {
+          "X": 0.25,
+          "Y": 1.25,
+          "Z": -0.5
+        }
+      },
+      "origin": [
+        9.5,
+        3.25,
+        29.75
+      ]
+    },
+    {
+      "name": "south local offset",
+      "yaw": 32768,
+      "offset": {
+        "$": "STUConfigVarVec3",
+        "m_value": {
+          "X": 0.25,
+          "Y": 1.25,
+          "Z": -0.5
+        }
+      },
+      "origin": [
+        9.75,
+        3.25,
+        30.5
+      ]
+    },
+    {
+      "name": "west local offset",
+      "yaw": -16384,
+      "offset": {
+        "$": "STUConfigVarVec3",
+        "m_value": {
+          "X": 0.25,
+          "Y": 1.25,
+          "Z": -0.5
+        }
+      },
+      "origin": [
+        10.5,
+        3.25,
+        30.25
+      ]
+    },
+    {
+      "name": "zero is an authored body point",
+      "yaw": 16384,
+      "offset": {
+        "$": "STUConfigVarVec3",
+        "m_value": {
+          "X": 0,
+          "Y": 0,
+          "Z": 0
+        }
+      },
+      "origin": [
+        10,
+        2,
+        30
+      ]
+    },
+    {
+      "name": "missing operand uses sampled fallback",
+      "yaw": 0,
+      "origin": [
+        10,
+        3.55,
+        30
+      ]
+    },
+    {
+      "name": "explicit null uses sampled fallback",
+      "yaw": 0,
+      "offset": null,
+      "origin": [
+        10,
+        3.55,
+        30
+      ]
+    },
+    {
+      "name": "scalar operand uses sampled fallback",
+      "yaw": 0,
+      "offset": {
+        "$": "STUConfigVarFloat",
+        "m_value": 3
+      },
+      "origin": [
+        10,
+        3.55,
+        30
+      ]
+    },
+    {
+      "name": "unavailable operand uses sampled fallback",
+      "yaw": 0,
+      "offset": {
+        "$": "SyntheticUnavailableLaunchVector"
+      },
+      "origin": [
+        10,
+        3.55,
+        30
+      ]
+    }
+  ]
+}

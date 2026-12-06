@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "case_id": "hook.side-placement-audit.v1",
+  "target_build": 104319,
+  "ranges_m": [
+    4.0,
+    8.0,
+    12.0
+  ],
+  "sector_count": 64,
+  "side_angle_degrees": [
+    60.0,
+    120.0
+  ],
+  "stationary_targets": [
+    "0xC0001001",
+    "0xC0001002",
+    "0xC0001005",
+    "0xC0001007",
+    "0xC0001008"
+  ],
+  "controls": [
+    "Use the naturally placed NPCs, their actual yaw and the authoritative map collision.",
+    "Admit only caster positions with a valid player mover, floor and clear eye-to-target ray.",
+    "An exact unavailable sector is not a tested Hook and cannot satisfy lateral coverage.",
+    "Do not move, rotate, resurrect or change health of any NPC during the placement audit."
+  ],
+  "expected": {
+    "minimum_valid_side_placements": 1
+  },
+  "scope": "Headless placement prerequisite audit only. The selected side cases must subsequently run actual Hook and repeated secondary inputs with settled movement, health and native receipts.",
+  "diagnostic_replay": {
+    "flick_after_confirmed_contact_degrees": [
+      -90,
+      90,
+      180
+    ],
+    "hold_frames": 12,
+    "terrain": "Record actual eye-to-target world ray before each input and capsule clip metadata; a blocked corridor is not free-space Hook acceptance."
+  }
+}

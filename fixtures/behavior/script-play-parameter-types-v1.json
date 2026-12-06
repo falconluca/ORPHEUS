@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "case_id": "script-play-parameter-types-v1",
+  "input": {
+    "caller": 51,
+    "recipient": 53,
+    "instigator": 55,
+    "amount": 100.0,
+    "duration": 5.0,
+    "array_numbers": [2.0, 3.0]
+  },
+  "expected": {
+    "amount_type": "Float",
+    "duration_type": "Float",
+    "instigator_type": "Entity",
+    "array_type": "Array",
+    "array_item_count": 4
+  }
+}

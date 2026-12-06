@@ -5,17 +5,17 @@ use crate::{
     game_combat::RoomScriptRequests,
     game_content::{TUTORIAL_MODE, is_junkenstein_mode},
     game_hitscan::{HitDefinition, HitscanShot, TargetPose, aim_direction},
-    junkenstein_messages::{
-        self, BOSS_INTRO_ENDED, BOSS_INTRO_STARTED, DefenderMessage, DefenderSighting, SIGHTING,
-        SIGHTING_TAGS, SightingSource,
-    },
-    junkenstein_navigation::{
-        BossTarget, GrenadeArc, JUNKRAT, REAPER, ROADHOG, SHOCK_TIRE, SUMMONER, WITCH, ZOMBARDIER,
-    },
-    junkenstein_voice::{self, IntroCue, VoiceRequest},
     mover::sample_movement_flags,
     npc_catalog::NpcDefinition,
     projectile_flight::{ProjectileBallistics, ProjectileFlight, authored_gravity},
+    pve_encounter::messages::{
+        BOSS_INTRO_ENDED, BOSS_INTRO_STARTED, DefenderMessage, DefenderSighting, SIGHTING,
+        SIGHTING_TAGS, SightingSource,
+    },
+    pve_encounter::navigation::{
+        BossTarget, GrenadeArc, JUNKRAT, REAPER, ROADHOG, SHOCK_TIRE, SUMMONER, WITCH, ZOMBARDIER,
+    },
+    pve_encounter::voice::{IntroCue, VoiceRequest},
     script_expr::{EntityRelation, OnFire, native_shape},
     script_graph::{EnemyPair, GraphStore, asset_guid},
     script_init::{
@@ -33,7 +33,7 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct AiControlRecords {
     overrides: IndexMap<(u32, u16, u16), script_init::AiControlOverride>,
     facing: IndexMap<Site, script_init::AiFacing>,
@@ -76,6 +76,7 @@ pub(crate) struct LocalHealthChange {
     pub(crate) named_pool_losses: Option<Vec<NamedPoolLoss>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct WitchStaffSource {
     pub controller: u32,
     pub name: String,
@@ -83,6 +84,7 @@ pub(crate) struct WitchStaffSource {
     pub capacity: [f64; 2],
 }
 
+#[derive(Clone)]
 struct OutgoingDamageFilter {
     adjustment: f64,
     excluded_tags: Vec<u64>,
@@ -103,7 +105,9 @@ pub(crate) struct EnemyProjectile {
     pub split: Option<ProjectilePattern>,
 }
 
+#[derive(Clone)]
 pub(crate) struct ProjectilePattern {
+    forward: [f64; 3],
     ballistics: ProjectileBallistics,
     gravity: Option<f32>,
     directions: Vec<[f64; 3]>,
@@ -111,6 +115,54 @@ pub(crate) struct ProjectilePattern {
 }
 
 impl ProjectilePattern {
+    /// Reorient the frozen authored spread if the carrier was redirected.
+    pub(crate) fn launch_continuation(
+        self,
+        origin: [f64; 3],
+        forward: [f64; 3],
+        frame: u32,
+    ) -> impl Iterator<Item = ProjectileFlight> {
+        let basis = |f: [f64; 3]| {
+            let cross = |[a, b, c]: [f64; 3], [x, y, z]: [f64; 3]| {
+                [b * z - c * y, c * x - a * z, a * y - b * x]
+            };
+            let length = crate::static_ray::norm(f);
+            if !length.is_finite() || length <= 0.0 {
+                return None;
+            }
+            let f = f.map(|v| v / length);
+            let r = cross(f, [0.0, 1.0, 0.0]);
+            let length = crate::static_ray::norm(r);
+            let r = if length == 0.0 {
+                [1.0, 0.0, 0.0]
+            } else {
+                r.map(|v| v / length)
+            };
+            Some([r, cross(r, f), f])
+        };
+        let old = basis(self.forward);
+        let new = basis(forward);
+        self.directions.into_iter().filter_map(move |direction| {
+            let old = old?;
+            let new = new?;
+            let local: [f64; 3] = std::array::from_fn(|i| {
+                old[i].into_iter().zip(direction).map(|(a, b)| a * b).sum()
+            });
+            let direction: [f64; 3] =
+                std::array::from_fn(|i| (0..3).map(|j| new[j][i] * local[j]).sum());
+            let mut flight =
+                ProjectileFlight::new(self.ballistics.clone(), origin, direction, Some(frame))?;
+            if let Some(gravity) = self.gravity {
+                flight = flight.with_gravity(gravity);
+            }
+            Some(flight)
+        })
+    }
+
+    pub(crate) fn non_explosive_contact(&self) -> bool {
+        self.ballistics.blast.is_none()
+    }
+
     pub(crate) fn definition_and_lifetime(&self) -> Option<(u64, f64)> {
         Some((self.ballistics.definition?, self.ballistics.lifetime))
     }
@@ -144,11 +196,13 @@ pub(crate) struct EnemyHitscanVolley {
     pub damage_tags: Vec<u64>,
 }
 
+#[derive(Clone)]
 struct PairDelivery {
     target: u32,
     input: PairInput,
 }
 
+#[derive(Clone)]
 enum PairInput {
     Message {
         sender: u32,
@@ -189,6 +243,7 @@ pub(crate) struct EnemyTarget {
     pub alive: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct EnemyDamage {
     pub source: u32,
     pub target: u32,
@@ -196,6 +251,7 @@ pub(crate) struct EnemyDamage {
     pub impact: Option<crate::game_hitscan::Impact>,
 }
 
+#[derive(Clone)]
 pub(crate) struct EnemyScripts {
     pub body: Component,
     pub controller: Component,
@@ -257,7 +313,7 @@ pub(crate) struct EnemyWorld<'a> {
 }
 
 mod policy;
-pub(crate) use policy::projectile_pattern;
+pub(crate) use policy::{projectile_expiry_pattern, projectile_pattern, projectile_pattern_with_critical};
 mod world;
 
 #[cfg(test)]

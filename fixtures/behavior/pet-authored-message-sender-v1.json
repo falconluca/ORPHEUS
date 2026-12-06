@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-authored-message-sender.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "scenario": "A summoned actor acknowledges readiness to its creator. The message retains the physical sender; combat credit remains owned separately. A stale emitter generation cannot dispatch after wire-ID reuse.",
+  "input": {
+    "topic": "0x024000000000013E",
+    "payload_parameter": 9,
+    "sender_variable": 991,
+    "payload_variable": 992,
+    "bundle": {
+      "version": 1,
+      "missing": [],
+      "bodies": {},
+      "graphs": [
+        {
+          "index": 1,
+          "items": 2,
+          "states": [
+            1
+          ],
+          "entries": [
+            0
+          ],
+          "remote": [],
+          "sync_vars": [],
+          "containers": {},
+          "unknown_nodes": [],
+          "fields": {},
+          "header": {
+            "m_nodesBitCount": 2,
+            "m_statesBitCount": 1,
+            "m_remoteSyncNodesBitCount": 1,
+            "m_syncVarsBitCount": 1
+          },
+          "nodes": [
+            {
+              "pos": 0,
+              "uid": 0,
+              "rid": 0,
+              "remote": -1,
+              "state": null,
+              "server_only": true,
+              "client_only": false,
+              "class": "STUStatescriptEntryGameMessage",
+              "fields": {
+                "m_2BBEEAB8": 0,
+                "m_ADEB6E05": 0,
+                "m_gameMessage": {
+                  "$": "STUConfigVarGameMessage",
+                  "m_gameMessage": "0x024000000000013E"
+                },
+                "m_B60ABDA4": {
+                  "$": "STUConfigVarDynamic",
+                  "m_60DB8F99": 0,
+                  "m_identifier": 991
+                },
+                "m_params": [
+                  {
+                    "m_B5051BCE": "0x0A40000000000009",
+                    "m_out_Var": {
+                      "$": "STUConfigVarDynamic",
+                      "m_60DB8F99": 0,
+                      "m_identifier": 992
+                    }
+                  }
+                ],
+                "m_outPlug": {
+                  "$": "STUStatescriptOutputPlug",
+                  "links": [
+                    [
+                      1,
+                      "m_beginPlug"
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "pos": 1,
+              "uid": 1,
+              "rid": 1,
+              "remote": -1,
+              "state": 0,
+              "server_only": true,
+              "client_only": false,
+              "class": "STUStatescriptState",
+              "fields": {
+                "m_2BBEEAB8": 1,
+                "m_beginPlug": {
+                  "$": "STUStatescriptInputPlug",
+                  "links": []
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "entities": {
+        "0x02": {
+          "name": "Synthetic owner body",
+          "graphs": [
+            {
+              "graph": 1,
+              "m_75408640": 0
+            }
+          ],
+          "weapons": []
+        },
+        "0x0400000000007110": {
+          "name": "Synthetic summoned actor",
+          "pet_component_absent": false,
+          "graphs": [
+            {
+              "graph": 1,
+              "m_75408640": 0
+            }
+          ],
+          "weapons": []
+        }
+      }
+    }
+  },
+  "expected": {
+    "sender": "summoned actor",
+    "recipient": "creator body",
+    "next_frame_delivery": true,
+    "stale_sender_dropped": true,
+    "damage_credit": "creator body"
+  },
+  "acceptance": "Headless room dispatch contract; original-client camera and animation acceptance remain separate."
+}

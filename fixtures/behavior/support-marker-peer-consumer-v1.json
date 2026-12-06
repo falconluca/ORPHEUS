@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "build": "1.74.0.0.104319",
+  "scope": "synthetic commands through production UDP ingress, native authored filters on decoded peer inputs; does not execute native HUD",
+  "scenario": [
+    "all Practice Range body actors, both teams and every class",
+    "six Harmony/Discord casts and transfers",
+    "five charged projectiles",
+    "Zen to Brigitte to Zen body replacement",
+    "Brigitte ground aim and three repair pack inputs"
+  ],
+  "checks": [
+    "all startup packets observed before owner creation",
+    "health-before-filter component order decoded",
+    "full authored class/relationship/predicate filter matches room facts for every body",
+    "foreign variables match truthiness including native exclusions",
+    "serialized actor identity and position recorded",
+    "real casts and native projectile launches required",
+    "independent H0/H1 entity globals and exact priority bindings33/7605 match acknowledged frame",
+    "local controlled body comes from received component44",
+    "authored range/aperture/ranking replayed from exact selector configs over received foreign transforms",
+    "while orb is on A, aim B before transfer; then aim A after transfer",
+    "Brigitte ground aim must have no selected target",
+    "all partial diagnostics survive before final assertions",
+    "None and explicit Null both mean unset native33; nonempty binding priorities must remain exact",
+    "charged projectile launch count belongs only to owner body, excluding NPC fire",
+    "actual Brigitte0EDD ability charges spend3->2->1->0 through real inputs"
+  ],
+  "preconditions": [
+    "return caster geometry to its authored spawn point before each different-hero confirmation",
+    "confirm through the real UDP game message and assert the spawn-room eligibility",
+    "after the new body is admitted, place the test geometry back in the verified corridor",
+    "cast targets are stationary NPCs inside the verified lane width0.5m; all other NPCs remain in the catalog",
+    "local camera position is fixture-seeded; view angles are actual sent client commands",
+    "charged volley aims at floor through release and all five real launches; marker targets A/B remain alive"
+  ],
+  "limitations": [
+    "native client rendering is not executed",
+    "per-instance inputs still use acknowledged snapshot; entity globals/bindings are independently decoded",
+    "prepared bundle has no view_sight_profiles; full native LoS unavailable, static LoS only diagnostic",
+    "target tag2EF uses authored received-definition metadata; this scene does not exercise transient immunity tags"
+  ],
+  "native_selectors": {
+    "Harmony": {
+      "graph": "02F3",
+      "hover": 1,
+      "gates": [
+        79,
+        23
+      ]
+    },
+    "Discord": {
+      "graph": "0176",
+      "hover": 0,
+      "gates": [
+        80,
+        7
+      ]
+    },
+    "Repair Pack": {
+      "graph": "0EDD",
+      "hover": 1,
+      "cast": 28,
+      "gates": [
+        8,
+        7
+      ],
+      "charges_var": 11,
+      "charges": [
+        3,
+        2,
+        1,
+        0
+      ]
+    }
+  }
+}

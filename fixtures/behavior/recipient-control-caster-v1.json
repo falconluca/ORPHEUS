@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "case_id": "recipient-control-caster-v1",
+  "target_build": 104319,
+  "basis": "Synthetic Practice Range casters for the shared sleep recipient's component 43 lookup.",
+  "reaction_graph": 8782,
+  "possessor_variable": 21709,
+  "caster_hero_variable": 940,
+  "caster_cases": [
+    { "slot": null, "expected_possessor": 0 },
+    { "slot": 3, "expected_possessor": 2684388096 }
+  ]
+}

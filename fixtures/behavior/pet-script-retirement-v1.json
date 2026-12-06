@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-script-retirement.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "scenario": "A living summoned actor requests DeleteSelf after queuing its final authored combat effect. The room settles the effect before retiring the emitter.",
+  "input": {
+    "health": 100,
+    "final_damage": 25,
+    "retirement_service": "STU_523EE38D request_corpse_retirement",
+    "emitter": "synthetic pet",
+    "target": "synthetic bot"
+  },
+  "expected": {
+    "final_effect_applied_once": true,
+    "emitter_present_until_settlement": true,
+    "emitter_retired_after_settlement": true
+  },
+  "acceptance": "Headless room lifecycle contract; RIP-Tire complete-cycle replay additionally checks return possession and restored weapon input."
+}

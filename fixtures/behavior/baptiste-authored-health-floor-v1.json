@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "case_id": "baptiste-authored-health-floor-v1",
+  "build": 104319,
+  "scenario": "Actual E throw and native impact actor; both player and NPC recipients survive lethal damage at the authored fraction of their own maximum health. Leaving removes the NPC floor; natural expiry removes the player floor and device.",
+  "recipient_graph": 5987,
+  "floor_variable": 19452,
+  "fraction": 0.1,
+  "field_definition": 10665,
+  "scope": "Headless room/transport evidence; original-client lamp/glow/audio acceptance is manual.",
+  "synthetic_negative_controls": [
+    "A healthy allied turret does not grant minimum health.",
+    "Enemies receive no minimum-health Stack.",
+    "Boundary deaths bypass the minimum-health Stack."
+  ]
+}

@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.native-filter-masks.synthetic.v1",
+  "target_build": 104319,
+  "evidence": "Synthetic inputs exercise the mask composition observed statically at native RVA BCAAE0; client acceptance is separate.",
+  "source": 123,
+  "source_flags": 262145,
+  "cases": [
+    {
+      "name": "duplicate-enemy-player",
+      "entity_masks": [
+        262144,
+        0,
+        20
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        5
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "duplicate-allied-player",
+      "entity_masks": [
+        262144,
+        0,
+        20
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        5
+      ],
+      "hostile": false,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": false
+    },
+    {
+      "name": "duplicate-owner",
+      "entity_masks": [
+        262144,
+        0,
+        20
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        5
+      ],
+      "hostile": false,
+      "target": 123,
+      "target_flags": 262145,
+      "expected": false
+    },
+    {
+      "name": "discord-enemy",
+      "entity_masks": [
+        0,
+        1,
+        20
+      ],
+      "relationship_masks": [
+        2,
+        0,
+        4
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "discord-ally",
+      "entity_masks": [
+        0,
+        1,
+        20
+      ],
+      "relationship_masks": [
+        2,
+        0,
+        4
+      ],
+      "hostile": false,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": false
+    },
+    {
+      "name": "harmony-ally",
+      "entity_masks": [
+        0,
+        1,
+        16
+      ],
+      "relationship_masks": [
+        1,
+        0,
+        4
+      ],
+      "hostile": false,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "harmony-enemy",
+      "entity_masks": [
+        0,
+        1,
+        16
+      ],
+      "relationship_masks": [
+        1,
+        0,
+        4
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": false
+    },
+    {
+      "name": "relationship-any-admits-class-miss",
+      "entity_masks": [
+        262144,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        1,
+        0,
+        0
+      ],
+      "hostile": false,
+      "target": 124,
+      "target_flags": 1,
+      "expected": true
+    },
+    {
+      "name": "relationship-any-rejects-class-and-relation-miss",
+      "entity_masks": [
+        262144,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        1,
+        0,
+        0
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 1,
+      "expected": false
+    },
+    {
+      "name": "class-any-admits-relationship-miss",
+      "entity_masks": [
+        262144,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        1,
+        0,
+        0
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "relationship-all-hostile",
+      "entity_masks": [
+        1,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        0,
+        2,
+        0
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "relationship-all-conflicting",
+      "entity_masks": [
+        1,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        0,
+        3,
+        0
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": false
+    },
+    {
+      "name": "class-exclude-dead",
+      "entity_masks": [
+        262144,
+        0,
+        16
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        5
+      ],
+      "hostile": true,
+      "target": 124,
+      "target_flags": 262161,
+      "expected": false
+    },
+    {
+      "name": "exclude-self-keeps-allied-others",
+      "entity_masks": [
+        1,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        4
+      ],
+      "hostile": false,
+      "target": 124,
+      "target_flags": 262145,
+      "expected": true
+    },
+    {
+      "name": "exclude-self-rejects-owner",
+      "entity_masks": [
+        1,
+        0,
+        0
+      ],
+      "relationship_masks": [
+        0,
+        0,
+        4
+      ],
+      "hostile": false,
+      "target": 123,
+      "target_flags": 262145,
+      "expected": false
+    }
+  ]
+}

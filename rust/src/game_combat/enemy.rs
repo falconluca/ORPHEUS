@@ -8,11 +8,11 @@ use crate::{
     commands::Command,
     game_bots::Bot,
     game_hitscan::TargetHistory,
-    junkenstein_navigation::{
+    mover::VelocityChange,
+    pve_encounter::navigation::{
         BossPursuit, BossTarget, GateApproach, JUNKRAT, REAPER, ROADHOG, ReaperExit, SUMMONER,
         WITCH,
     },
-    mover::VelocityChange,
     scene_assets::BotQueries,
     static_ray::norm,
     vitals::Vitals,
@@ -26,8 +26,11 @@ pub(super) struct BotState {
     pub(super) vitals: Vitals,
     pub(super) history: TargetHistory,
     pub(super) respawn_at: Option<Duration>,
+    /// Pending Mercy Resurrect revival `(death_position, yaw, healer_wire)`.
+    pub(super) resurrect_pending: Option<([f64; 3], f64, u32)>,
     pub(super) enemy: Option<EnemyState>,
     pub(super) stock_script: Option<super::stock_bot::StockBotScript>,
+    pub(super) base_target_tags: crate::script_init::TargetTagSnapshot,
 }
 
 pub(super) struct EnemyState {
@@ -337,15 +340,26 @@ impl BotState {
             target: self.bot.entity,
             room_status: None,
             filter_flags: self.native_filter_flags(),
-            tags: self.enemy.as_ref().map_or_else(Default::default, |enemy| {
-                enemy.scripts.target_tags(&enemy.graphs, &enemy.binding)
-            }),
+            tags: self.target_tags(),
             script_state: self.script_state(),
         }
     }
 
+    pub(super) fn target_tags(&self) -> crate::script_init::TargetTagSnapshot {
+        if let Some(script) = &self.stock_script {
+            return script.target_tags();
+        }
+        self.enemy.as_ref().map_or_else(
+            || self.base_target_tags.clone(),
+            |enemy| enemy.scripts.target_tags(&enemy.graphs, &enemy.binding),
+        )
+    }
+
     pub(super) fn script_state(&self) -> crate::script_entity_state::EntityScriptState {
         use crate::script_entity_state::EntityScriptState;
+        if let Some(script) = &self.stock_script {
+            return script.script_state();
+        }
         let Some(enemy) = &self.enemy else {
             return EntityScriptState::Absent;
         };
@@ -357,7 +371,7 @@ impl BotState {
             .body
             .snapshot()
             .map_or(EntityScriptState::Unavailable, |snapshot| {
-                EntityScriptState::Running(Arc::new(snapshot.variables.clone()))
+                EntityScriptState::Running(Arc::new(snapshot.effective_entity_variables()))
             })
     }
 
@@ -367,8 +381,10 @@ impl BotState {
             bot,
             history: TargetHistory::new(replacement),
             respawn_at: None,
+            resurrect_pending: None,
             enemy: None,
             stock_script: None,
+            base_target_tags: Default::default(),
         }
     }
 }

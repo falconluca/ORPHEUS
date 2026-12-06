@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "case_id": "authored-created-entity-closure.v1",
+  "target_build": 104319,
+  "scope": "Synthetic literal Pet/CreateEntity definitions and dependencies, independent of hero or graph placement.",
+  "input": {
+    "placements": [
+      12,
+      53
+    ],
+    "classes": [
+      "STUStatescriptStatePet",
+      "STUStatescriptStateCreateEntity",
+      "STU_B6E3C77D"
+    ],
+    "definitions": [
+      "0x0400000000007D01",
+      "0x0400000000007D02",
+      "0x0400000000007D03"
+    ]
+  },
+  "expected": {
+    "missing_before": true,
+    "all_loaded_after": true,
+    "preserve_existing_body": true,
+    "ignore_dynamic_definition": true
+  }
+}

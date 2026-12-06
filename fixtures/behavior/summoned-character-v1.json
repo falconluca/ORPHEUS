@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "case_id": "summoned-character-v1",
+  "build": 104319,
+  "hero": "Ashe",
+  "definition": 9667,
+  "max_health": 1200,
+  "scenario": "Summon on the ground and during a fall. Decode the companion's feet, velocity, grounded flag and input directly from received movements. Compare with the owner, then follow the uppercut, gun activations and retirement. Repeat against an enemy behind a solid wall and with no ultimate input.",
+  "uppercut_damage": 120,
+  "weapon_damage": 14,
+  "charge_speed": 15,
+  "gun_lifetime_seconds": 10,
+  "maximum_charge_seconds": 4,
+  "client_acceptance": "pending original-client run, turn/run/fire animations and cast gesture",
+  "network_initialization": {
+    "create_flag": 2,
+    "embedded_movement_frame": "creation packet frame",
+    "position": "embedded initial mover position equals creation world position",
+    "grounded_spawn": "in-air flag clear and caster feet height preserved",
+    "observer_scripts": "include mover/render roots and active recipient phase graph, not the gun alone"
+  },
+  "cast_animation": {
+    "graph": 5430,
+    "raw_state": 3,
+    "alias": 900719925474099573,
+    "seconds": 0.5
+  },
+  "phase_graph": 5431,
+  "charge_animation_state": 27,
+  "charge_end_animation_state": 45,
+  "phase_animation_evidence": "1537 node45 Wait(raw34) ends into node63 Anim(raw45, alias5AF) and stops node38 charge Anim(raw27); idle raw44 belongs to a separate optional condition and is not required by the summon contract."
+}

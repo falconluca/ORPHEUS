@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "case_id": "rip-tire.native-camera-inputs.v1",
+  "target_build": 104319,
+  "evidence": "Authored0233 node6/raw1 STU_582E0D5F, sync7E0 instance scope and1DE entity scope. Independent complete reference H0/H1 reader with literal245bit binding/cooldown golden; this contract uses synthetic instance19.",
+  "camera": {
+    "graph": 563,
+    "raw": 1,
+    "class": "STU_582E0D5F"
+  },
+  "schedules": [[0, 1], [3, 2], [16, 2]],
+  "synthetic_checkpoint": {
+    "instances": [{"id": 19, "graph": 563}],
+    "variables": [
+      {"instance": 19, "variable": 2016, "value": {"type": "null"}, "bindings": []},
+      {"instance": 0, "variable": 478, "value": {"type": "null"}, "bindings": []}
+    ],
+    "cameras": [{"instance": 19, "graph": 563, "raw": 1, "active": true}]
+  },
+  "expected": [
+    "ACK checkpoints and independent received-byte camera state agree at the same script cursor.",
+    "At least two active-camera checkpoints during steering120..240; no activity requirement during startup delay.",
+    "Schema-scoped scalar/default inputs and bindings agree; missing Null is valid and no nonzero value is fabricated.",
+    "Each schedule records native Tire possession and return to the retained Junkrat body."
+  ],
+  "negative_controls": ["camera off", "wrong scoped input", "truncated native chunk", "unobserved ACK cursor", "missing schedule"],
+  "acceptance": "Headless received-state evidence only. Native camera allocation/selection, rendered model and audio remain original-client acceptance."
+}

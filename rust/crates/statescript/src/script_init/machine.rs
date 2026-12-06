@@ -1,7 +1,7 @@
 //! Internal StateScript machine storage, queues, stacks, and variable links.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -13,8 +13,8 @@ use indexmap::IndexMap;
 use crate::{
     script_expr::StackPriority,
     script_graph::{EntryTopic, GraphStore, HostEventKind},
-    script_modifiers::{Modifier, ModifierKey},
-    script_runtime::{ButtonEdge, Timeline, frame_start},
+    script_modifiers::{DirectionModifier, Modifier, ModifierKey, MoverProfile},
+    script_runtime::{ButtonEdge, DispatchOrigin, Timeline, frame_start},
     script_wire::{Value, Variables},
 };
 
@@ -22,26 +22,34 @@ use super::{
     HostHealthContext, MAX_PENDING_EVENTS, RoomMessage,
     shapes::stored,
     types::{
-        InitFault, PendingTimer, RandomCheckpoint, ReportedShot, Snapshot, SpawnSearchKey,
-        StackBinding, StateKind,
+        InitFault, MoveOutcome, MoveToKey, PendingTimer, RandomCheckpoint, ReportedShot, Snapshot,
+        SpawnSearchKey, StackBinding, StateKind,
     },
 };
 
 #[derive(Clone, Copy)]
 enum MessageDestination {
     Ordinary(Option<u16>, u64),
+    Command(u64, Option<u32>),
     SettledDamage(u16, u64),
+    ConfirmedElimination,
+    BodyDeath,
     Room(u64),
+    AuthoredEntity(u64),
     Host(HostEventKind),
 }
 
 impl MessageDestination {
     fn topic(self) -> EntryTopic {
         match self {
-            Self::Ordinary(_, message) | Self::SettledDamage(_, message) | Self::Room(message) => {
-                EntryTopic::Message(message)
-            }
+            Self::Ordinary(_, message)
+            | Self::Command(message, _)
+            | Self::SettledDamage(_, message)
+            | Self::Room(message)
+            | Self::AuthoredEntity(message) => EntryTopic::Message(message),
+            Self::ConfirmedElimination => EntryTopic::Message(super::ELIMINATION_PRESENTATION_MESSAGE),
             Self::Host(kind) => EntryTopic::Host(kind),
+            Self::BodyDeath => EntryTopic::Message(0x0240_0000_0000_003e),
         }
     }
 }
@@ -90,6 +98,7 @@ pub(super) enum RegisteredClass {
     CinematicAim,
     EntityControl,
     State9028E035,
+    AnimationBlendTree,
     State43994F1B,
     State93B8758C,
 }
@@ -132,6 +141,9 @@ pub(super) struct Volley {
     pub(super) per_shot: i64,
     pub(super) rate: f64,
     pub(super) spread: f64,
+    pub(super) last_spread: f64,
+    pub(super) spread_ramp: Option<f32>,
+    pub(super) spread_delay_ms: u64,
     pub(super) planned: u32,
     // Index of the next due round, including rounds skipped without a pose.
     pub(super) reported: u32,
@@ -140,14 +152,42 @@ pub(super) struct Volley {
 }
 
 impl Volley {
+    pub(super) fn normalized_shot_spread(
+        initial: f64,
+        ramp: Option<f32>,
+        delay_ms: u64,
+        elapsed_ms: u64,
+        rate: f64,
+    ) -> Option<f32> {
+        let ramp = ramp?;
+        if delay_ms > 0 && elapsed_ms < delay_ms {
+            return Some((initial as f32).clamp(0.0, 1.0));
+        }
+        let ramp_elapsed = elapsed_ms.saturating_sub(delay_ms);
+        Some(if ramp < 1.0e-7 {
+            1.0
+        } else {
+            (Self::due_shots(ramp_elapsed, rate) as f32 / ramp + initial as f32).min(1.0)
+        })
+    }
+
+    fn due_shots(elapsed_ms: u64, rate: f64) -> i64 {
+        let seconds = f64::from(elapsed_ms as f32 * 0.001_f32);
+        let ordinal = ((seconds * rate) as f32).floor() as i64;
+        ordinal.saturating_add(1)
+    }
+
     fn ammo_at(&self, now_ms: u64, permit_shots: bool) -> i64 {
         let Some(elapsed) = now_ms.checked_sub(self.start_ms) else {
             return self.ammo0;
         };
         let due = if permit_shots {
-            let seconds = f64::from(elapsed as f32 * 0.001_f32);
-            let ordinal = ((seconds * self.rate) as f32).floor() as i64;
-            ordinal.saturating_add(1)
+            let due = Self::due_shots(elapsed, self.rate);
+            if self.planned > 0 {
+                due.min(i64::from(self.planned))
+            } else {
+                due
+            }
         } else {
             i64::from(self.reported)
         };
@@ -157,11 +197,23 @@ impl Volley {
             .max(0)
     }
 
+    pub(super) fn spread_at(&self, now_ms: u64) -> f64 {
+        let elapsed_ms = now_ms.saturating_sub(self.start_ms);
+        Self::normalized_shot_spread(
+            self.spread,
+            self.spread_ramp,
+            self.spread_delay_ms,
+            elapsed_ms,
+            self.rate,
+        )
+        .map_or(self.spread, f64::from)
+    }
+
     pub(super) fn output(&self, slot: u8, now_ms: u64, permit_shots: bool) -> Value {
         match slot {
             0 => Value::Integer(self.ammo_at(now_ms, permit_shots)),
             1 => Value::Float(self.rate),
-            2 => Value::Float(self.spread),
+            2 => Value::Float(self.spread_at(now_ms)),
             _ => unreachable!("weapon volley output slot"),
         }
     }
@@ -215,6 +267,10 @@ pub(super) enum Event {
         key: SpawnSearchKey,
         positions: Vec<[f64; 3]>,
     },
+    MoveResult {
+        key: MoveToKey,
+        outcome: MoveOutcome,
+    },
     Message {
         position: u16,
         sender: Option<u32>,
@@ -242,6 +298,7 @@ impl Event {
     pub(super) fn state(&self) -> Option<u16> {
         match *self {
             Self::SpawnResult { key, .. } => Some(key.raw),
+            Self::MoveResult { key, .. } => Some(key.raw),
             Self::LogicalButtonBranch { state, .. } => Some(state),
             Self::ObserveSample { raw, .. } => Some(raw),
             Self::Entry(_)
@@ -267,23 +324,66 @@ const SPLITMIX_STEP: u64 = 0x9e37_79b9_7f4a_7c15;
 const SPLITMIX_STEP_INVERSE: u64 = 0xf1de_83e1_9937_733d;
 const _: () = assert!(SPLITMIX_STEP.wrapping_mul(SPLITMIX_STEP_INVERSE) == 1);
 
+fn component_seed(entity: u32, frame: u32) -> u64 {
+    (u64::from(entity) << 32) | u64::from(frame)
+}
+
+fn next_sample(state: u64) -> u64 {
+    let state = state.wrapping_add(SPLITMIX_STEP);
+    let mixed = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    mixed ^ (mixed >> 31)
+}
+
+/// Sample a lowered graph operand from the same stream as a component
+/// constructed for that entity and frame. The first draw has index zero.
+pub fn component_random_at(entity: u32, frame: u32, draw: u64) -> u64 {
+    next_sample(component_seed(entity, frame).wrapping_add(draw.wrapping_mul(SPLITMIX_STEP)))
+}
+
+/// Native physical climb record lifetime, shared by the owner's controllers.
+/// State activation/replacement alone cannot restore an airborne budget.
+#[derive(Clone, Copy, Default)]
+pub(super) struct WallClimbBudget {
+    pub(super) started_ms: Option<u64>,
+    pub(super) duration: f32,
+    pub(super) spent: bool,
+    pub(super) life_generation: u64,
+    pub(super) sample_site: Option<super::world::Site>,
+}
+
 pub(super) struct Machine {
     pub(super) public_schemas: bool,
+    /// The reference component policy (runtime.py `Component.strict`).
+    /// Strict keeps unresolved natives and unmodeled state classes loud;
+    /// the normal policy mirrors the reference fallbacks (typed null, base
+    /// state lifecycle). See `script_expr::Context::strict`.
+    pub(super) strict: bool,
     pub(super) code_states: Vec<StateKey>,
     pub(super) code_pending: [Vec<u64>; 2],
     pub(super) code_observers: Vec<(u64, Option<u64>)>,
     pub(super) snapshot: Snapshot,
+    pub(super) snapshot_dirty: bool,
     pub(super) registered: IndexMap<StateKey, RegisteredState>,
     pub(super) queues: Timeline<Event>,
     pub(super) watchers: BTreeMap<VarKey, Vec<StateKey>>,
+    pub(super) state_watches: BTreeMap<StateKey, Vec<VarKey>>,
+    pub(super) priority_watches: BTreeSet<(VarKey, StateKey)>,
     pub(super) foreign_watchers: BTreeMap<(u32, u32), Vec<StateKey>>,
+    pub(super) state_foreign_watches: BTreeMap<StateKey, Vec<(u32, u32)>>,
     pub(super) ticking: BTreeMap<u16, IndexMap<u16, u64>>,
     pub(super) actor_target_guards: BTreeMap<u16, ActorTargetGuard>,
     pub(super) deferred: BTreeMap<u16, Vec<(f64, u16)>>,
     pub(super) voice_poll: Vec<StateKey>,
     pub(super) links: BTreeMap<VarKey, Vec<VariableLink>>,
+    /// Locally played roots kept alive by recipient status applications.
+    /// A wrapper may finish immediately after starting its reaction.
+    pub(super) status_origins: BTreeMap<u16, BTreeSet<(u16, u32)>>,
     pub(super) volleys: BTreeMap<StateKey, Volley>,
     pub(super) movement_modifiers: BTreeMap<ModifierKey, Modifier>,
+    pub(super) direction_modifiers: BTreeMap<ModifierKey, DirectionModifier>,
+    pub(super) mover_overrides: BTreeMap<StateKey, MoverProfile>,
+    pub(super) wall_climb: WallClimbBudget,
     pub(super) shots: Vec<ReportedShot>,
     pub(super) permit_weapon_shots: bool,
     pub(super) ability_presses: BTreeMap<StateKey, Vec<AbilityPress>>,
@@ -296,33 +396,45 @@ pub(super) struct Machine {
     random_initial_seed: u64,
     pub(super) random_state: AtomicU64,
     pub(super) command_buttons: u32,
+    pub(super) command_directions: u8,
     pub(super) held_buttons: Vec<u8>,
     pub(super) button_blocks: [usize; 256],
     pub(super) owner_dead: bool,
+    pub(super) life_generation: u64,
     pub(super) logical_buttons_need_resync: bool,
     pub(super) control_blocked: bool,
     pub(super) disabled_start_entries: HashSet<(u16, u16)>,
+    pub(super) cooldown_scale: f64,
 }
 
 impl Clone for Machine {
     fn clone(&self) -> Self {
         Self {
             public_schemas: self.public_schemas,
+            strict: self.strict,
             code_states: self.code_states.clone(),
             code_pending: self.code_pending.clone(),
             code_observers: self.code_observers.clone(),
             snapshot: self.snapshot.clone(),
+            snapshot_dirty: self.snapshot_dirty,
             registered: self.registered.clone(),
             queues: self.queues.clone(),
             watchers: self.watchers.clone(),
+            state_watches: self.state_watches.clone(),
+            priority_watches: self.priority_watches.clone(),
             foreign_watchers: self.foreign_watchers.clone(),
+            state_foreign_watches: self.state_foreign_watches.clone(),
             ticking: self.ticking.clone(),
             actor_target_guards: self.actor_target_guards.clone(),
             deferred: self.deferred.clone(),
             voice_poll: self.voice_poll.clone(),
             links: self.links.clone(),
+            status_origins: self.status_origins.clone(),
             volleys: self.volleys.clone(),
             movement_modifiers: self.movement_modifiers.clone(),
+            direction_modifiers: self.direction_modifiers.clone(),
+            mover_overrides: self.mover_overrides.clone(),
+            wall_climb: self.wall_climb,
             shots: self.shots.clone(),
             permit_weapon_shots: self.permit_weapon_shots,
             ability_presses: self.ability_presses.clone(),
@@ -335,12 +447,15 @@ impl Clone for Machine {
             random_initial_seed: self.random_initial_seed,
             random_state: AtomicU64::new(self.random_state.load(Ordering::Relaxed)),
             command_buttons: self.command_buttons,
+            command_directions: self.command_directions,
             held_buttons: self.held_buttons.clone(),
             button_blocks: self.button_blocks,
             owner_dead: self.owner_dead,
+            life_generation: self.life_generation,
             logical_buttons_need_resync: self.logical_buttons_need_resync,
             control_blocked: self.control_blocked,
             disabled_start_entries: self.disabled_start_entries.clone(),
+            cooldown_scale: self.cooldown_scale,
         }
     }
 }
@@ -348,13 +463,10 @@ impl Clone for Machine {
 impl Machine {
     pub(super) fn random_u64(&self) -> u64 {
         // SplitMix64 keeps the component's stream reproducible across graph calls.
-        let state = self
-            .random_state
-            .fetch_add(SPLITMIX_STEP, Ordering::Relaxed)
-            .wrapping_add(SPLITMIX_STEP);
-        let mixed = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
+        next_sample(
+            self.random_state
+                .fetch_add(SPLITMIX_STEP, Ordering::Relaxed),
+        )
     }
 
     pub(super) fn random_checkpoint(&self) -> RandomCheckpoint {
@@ -379,7 +491,7 @@ impl Machine {
         if max_work == 0 {
             return Err(InitFault::InvalidBudget);
         }
-        let random_initial_seed = (u64::from(entity) << 32) | u64::from(frame);
+        let random_initial_seed = component_seed(entity, frame);
         Ok(Self {
             code_states: Vec::new(),
             code_pending: Default::default(),
@@ -387,6 +499,7 @@ impl Machine {
             snapshot: Snapshot {
                 entity,
                 now_ms: frame_start(frame),
+                revision: 1,
                 variables,
                 instances: IndexMap::new(),
                 pending_timers: IndexMap::new(),
@@ -394,20 +507,29 @@ impl Machine {
                 resolved_bindings: IndexMap::new(),
                 frame_actions: Default::default(),
                 diagnostics: Vec::new(),
+                strict: true,
                 #[cfg(feature = "node-observations")]
                 node_observations: Default::default(),
             },
+            snapshot_dirty: true,
             queues: Timeline::new(MAX_PENDING_EVENTS),
             registered: IndexMap::new(),
             watchers: BTreeMap::new(),
+            state_watches: BTreeMap::new(),
+            priority_watches: BTreeSet::new(),
             foreign_watchers: BTreeMap::new(),
+            state_foreign_watches: BTreeMap::new(),
             ticking: BTreeMap::new(),
             actor_target_guards: BTreeMap::new(),
             deferred: BTreeMap::new(),
             voice_poll: Vec::new(),
             links: BTreeMap::new(),
+            status_origins: BTreeMap::new(),
             volleys: BTreeMap::new(),
             movement_modifiers: BTreeMap::new(),
+            direction_modifiers: BTreeMap::new(),
+            mover_overrides: BTreeMap::new(),
+            wall_climb: WallClimbBudget::default(),
             shots: Vec::new(),
             permit_weapon_shots: true,
             ability_presses: BTreeMap::new(),
@@ -420,13 +542,17 @@ impl Machine {
             random_initial_seed,
             random_state: AtomicU64::new(random_initial_seed),
             command_buttons: 0,
+            command_directions: 0,
             held_buttons: Vec::new(),
             button_blocks: [0; 256],
             owner_dead: false,
+            life_generation: 0,
             logical_buttons_need_resync: false,
             control_blocked: false,
             disabled_start_entries: HashSet::new(),
+            cooldown_scale: 1.0,
             public_schemas: false,
+            strict: true,
         })
     }
 
@@ -440,6 +566,16 @@ impl Machine {
             self.next_public_id
         };
         u16::try_from(id).map_err(|_| InitFault::InstanceIdExhausted)
+    }
+
+    pub(super) fn root_status_origins(&self, mut instance: u16) -> Option<&BTreeSet<(u16, u32)>> {
+        if self.status_origins.is_empty() {
+            return None;
+        }
+        while let Some((parent, _)) = self.snapshot.instances.get(&instance)?.parent {
+            instance = parent;
+        }
+        self.status_origins.get(&instance)
     }
 
     pub(super) fn claim_instance_id(&mut self, id: u16, isolated: bool) -> Result<(), InitFault> {
@@ -486,8 +622,8 @@ impl Machine {
                 self.snapshot.pending_timers.insert(id, timers);
             }
         }
-        self.snapshot.bindings.clear();
-        self.snapshot.resolved_bindings.clear();
+        let mut next_bindings = IndexMap::with_capacity(self.links.len());
+        let mut next_resolved = IndexMap::with_capacity(self.links.len());
         for (&variable, entries) in &self.links {
             let key = match variable {
                 VarKey::Entity(id) => (0, id),
@@ -505,10 +641,18 @@ impl Machine {
                 })
                 .collect();
             if !bindings.is_empty() {
-                self.snapshot.bindings.insert(key, bindings);
+                next_bindings.insert(key, bindings);
             }
             let resolved = self.link_value(top);
-            self.snapshot.resolved_bindings.insert(key, resolved);
+            next_resolved.insert(key, resolved);
+        }
+        let links_changed = self.snapshot.bindings != next_bindings
+            || self.snapshot.resolved_bindings != next_resolved;
+        self.snapshot.bindings = next_bindings;
+        self.snapshot.resolved_bindings = next_resolved;
+        if self.snapshot_dirty || links_changed {
+            self.snapshot.revision = self.snapshot.revision.wrapping_add(1).max(1);
+            self.snapshot_dirty = false;
         }
     }
 
@@ -542,6 +686,23 @@ impl Machine {
         )
     }
 
+    pub(super) fn queue_command_entries(
+        &mut self,
+        graphs: &GraphStore,
+        message: RoomMessage,
+        command_frame: Option<u32>,
+        due_ms: u64,
+    ) -> Result<usize, InitFault> {
+        self.queue_message_entries(
+            graphs,
+            MessageDestination::Command(message.id, command_frame),
+            Some(self.snapshot.entity),
+            message.parameters,
+            due_ms,
+            HostHealthContext::default(),
+        )
+    }
+
     pub(super) fn queue_settled_damage_entries(
         &mut self,
         graphs: &GraphStore,
@@ -557,6 +718,18 @@ impl Machine {
             parameters,
             self.now_ms,
             health_context,
+        )
+    }
+
+    pub(super) fn queue_confirmed_elimination_entries(
+        &mut self,
+        graphs: &GraphStore,
+        parameters: Variables,
+        health_context: HostHealthContext,
+    ) -> Result<usize, InitFault> {
+        self.queue_message_entries(
+            graphs, MessageDestination::ConfirmedElimination, Some(self.snapshot.entity),
+            parameters, self.now_ms, health_context,
         )
     }
 
@@ -577,6 +750,23 @@ impl Machine {
         )
     }
 
+    pub(super) fn queue_body_death_entries(
+        &mut self,
+        graphs: &GraphStore,
+        killer: u32,
+        parameters: Variables,
+        due_ms: u64,
+    ) -> Result<usize, InitFault> {
+        self.queue_message_entries(
+            graphs,
+            MessageDestination::BodyDeath,
+            crate::script_expr::valid_entity(killer).then_some(killer),
+            parameters,
+            due_ms,
+            HostHealthContext::default(),
+        )
+    }
+
     pub(super) fn queue_room_entries_from(
         &mut self,
         graphs: &GraphStore,
@@ -587,6 +777,23 @@ impl Machine {
         self.queue_message_entries(
             graphs,
             MessageDestination::Room(message.id),
+            Some(sender),
+            message.parameters,
+            due_ms,
+            HostHealthContext::default(),
+        )
+    }
+
+    pub(super) fn queue_authored_entity_entries_from(
+        &mut self,
+        graphs: &GraphStore,
+        sender: u32,
+        message: RoomMessage,
+        due_ms: u64,
+    ) -> Result<usize, InitFault> {
+        self.queue_message_entries(
+            graphs,
+            MessageDestination::AuthoredEntity(message.id),
             Some(sender),
             message.parameters,
             due_ms,
@@ -644,7 +851,11 @@ impl Machine {
                             || node.accepts_directed_numeric_message(&parameters)
                     }
                     MessageDestination::Ordinary(_, _)
-                    | MessageDestination::SettledDamage(_, _) => {
+                    | MessageDestination::AuthoredEntity(_)
+                    | MessageDestination::BodyDeath
+                    | MessageDestination::Command(_, _)
+                    | MessageDestination::SettledDamage(_, _)
+                    | MessageDestination::ConfirmedElimination => {
                         !node.declares_room_message_entry()
                             && (node.is_message_entry()
                                 || node.state.is_some_and(|raw| {
@@ -655,6 +866,22 @@ impl Machine {
                     }
                 })
             {
+                if matches!(destination, MessageDestination::ConfirmedElimination) {
+                    // This host currently authenticates victim and final-blow
+                    // parameters. Do not deliver invented/null data to listeners
+                    // that require another native elimination parameter.
+                    let complete = match node.field("m_params") {
+                        None | Some(serde_json::Value::Null) => true,
+                        Some(serde_json::Value::Array(rows)) => rows.iter().all(|row| {
+                            row.get("m_B5051BCE").and_then(crate::script_graph::asset_guid)
+                                .filter(|guid|guid >> 48 == 0x0a40)
+                                .and_then(|guid|u32::try_from(guid & 0x0000_ffff_ffff_ffff).ok())
+                                .is_some_and(|key|parameters.contains_key(&key))
+                        }),
+                        _ => false,
+                    };
+                    if !complete { continue; }
+                }
                 // Bound the temporary batch as well as the VM queue. No
                 // receiver gets a partial delivery on a capacity failure.
                 self.queues.reserve(entries.len() + 1)?;
@@ -662,8 +889,13 @@ impl Machine {
             }
         }
         let parameters = Arc::new(parameters);
+        let origin = match destination {
+            MessageDestination::Command(_, Some(frame)) => DispatchOrigin::Command(frame),
+            MessageDestination::BodyDeath => DispatchOrigin::BodyDeath(self.life_generation),
+            _ => DispatchOrigin::Ordinary,
+        };
         for &(instance, position) in &entries {
-            self.queues.push(
+            self.queues.push_with_origin(
                 instance,
                 due_ms,
                 Event::Message {
@@ -671,9 +903,14 @@ impl Machine {
                     sender,
                     parameters: Arc::clone(&parameters),
                     health_context: health_context.clone(),
-                    settled_damage: matches!(destination, MessageDestination::SettledDamage(_, _)),
-                    room_directed: matches!(destination, MessageDestination::Room(_)),
+                    settled_damage: matches!(destination, MessageDestination::SettledDamage(_, _)
+                        | MessageDestination::ConfirmedElimination),
+                    room_directed: matches!(
+                        destination,
+                        MessageDestination::Room(_) | MessageDestination::AuthoredEntity(_)
+                    ),
                 },
+                origin,
             )?;
         }
         Ok(entries.len())

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "case_id": "lobby-solo-ai.synthetic.v1",
+  "input": {
+    "accepted_cards": ["0x0630000000000070", "0x0630000000000071", "0x0630000000000072"],
+    "other_cards": ["0x063000000000006F", "0x0630000000000073", "0x063000000000003C"],
+    "human_players": 1
+  },
+  "expected": {
+    "map": "0x08000000000000D4",
+    "mode": "0x0230000000000010",
+    "bots_per_team": [5, 6],
+    "heroes": ["0x02E000000000006E"],
+    "rifle_taps": {"frames": [40, 70], "settle_until": 110, "ammo_after": [29, 28], "reload": false},
+    "athena_intro": [["0x0EE000000000070B", "0x0760000000008D9D"], ["0x0EE00000000001B3", "0x0760000000000646"]],
+    "queue_messages": [44201, 44202, 53000, 53003, 20600]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "case_id": "hero.death-ally-selection.v1",
+  "target_build": 104319,
+  "evidence": "synthetic scenario with retail graph and body tag data",
+  "client_acceptance": "pending",
+  "players": [
+    {"hero": "Symmetra", "team": 0, "slot": 0},
+    {"hero": "Torbjorn", "team": 1, "slot": 0},
+    {"hero": "Zenyatta", "team": 0, "slot": 1},
+    {"hero": "Zenyatta", "team": 1, "slot": 1}
+  ],
+  "ordinary_deaths": [
+    {"player": 2, "expected_allies": [0, null]},
+    {"player": 1},
+    {"player": 3, "expected_allies": [null, 1]}
+  ]
+}

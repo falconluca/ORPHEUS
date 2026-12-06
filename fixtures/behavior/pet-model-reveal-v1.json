@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "case_id": "pet.stationary-model-reveal.v1",
+  "target_build": 104319,
+  "provenance": "Synthetic room case. Native104319 graph0252 hides a newly created entity for0.1s; the actual Matrix2B50 replay exposed an omitted Create transform followed by no movement publication. No game geometry or asset bytes are included.",
+  "hide_seconds": 0.1,
+  "hide_remote_slot": 0,
+  "rehide_graph": 2,
+  "rehide_precondition": "Policy2 PlayScript reuses a matching instance without replaying ordinary Entry nodes. The second timed hide uses a distinct synthetic played graph with the same Wait/hide authoring; no hidden flag is forced.",
+  "fixture_precondition": "The model-control state is networked in graph.remote, matching graph0252. A remote=-1 synthetic control is unsupported by the shared registered-state admission and does not exercise a reveal.",
+  "owner_position": [12.0, 2.0, -8.0],
+  "pet_position": [5.0, 3.0, 7.0],
+  "yaw": 16384,
+  "expected": [
+    "An authored hidden Create keeps its existing omitted-transform policy.",
+    "When the timed hide releases, an already admitted stationary world pose is published even without an active position or velocity control.",
+    "The actual native movement record retains authored XYZ/yaw, no parent, zero velocity and the room packet clock.",
+    "A second hide suppresses movement publication and its release republishes the same admitted pose.",
+    "Owner fallback coordinates do not admit world movement for an unpositioned pet.",
+    "Retirement removes movement publication."
+  ],
+  "acceptance": "Headless native-packet regression. Model appearance and original-client rendering remain separate."
+}

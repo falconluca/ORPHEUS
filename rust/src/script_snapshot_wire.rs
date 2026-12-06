@@ -29,14 +29,21 @@ pub(crate) struct CountdownFrame {
     pub states: [Option<ChasePayload>; 4],
 }
 
+mod arming;
 mod encode;
+pub(crate) use arming::ArmingEffects;
+pub(crate) use arming::{inactive_gate, initial_operand, runs_at_creation};
 #[cfg(test)]
 pub(crate) mod identity_test_reader;
+#[cfg(test)]
+pub(crate) mod entity_test_reader;
 mod projection;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use encode::{encounter_countdown_delta, encounter_message_delta, mode_action_delta};
+pub(crate) use encode::{
+    binding_delta, encounter_countdown_delta, encounter_message_delta, mode_action_delta,
+};
 #[cfg(test)]
 pub(crate) use projection::uncertain_polled_switch;
 #[cfg(test)]
@@ -53,6 +60,7 @@ pub struct ProjectedSnapshot {
     pub(super) entity: u32,
     pub(super) view: View,
     pub(super) entity_exclusions: BTreeSet<u32>,
+    pub(super) default_health_exclusion: bool,
     pub(super) variables: ProjectedVariables,
     pub(super) instances: BTreeMap<u16, ProjectedInstance>,
     pub(super) callout: u32,
@@ -61,6 +69,35 @@ pub struct ProjectedSnapshot {
 }
 
 impl FrozenVolley {
+    /// Compare a captured launch against the peer's projected inputs without
+    /// changing the authoritative memento used by other peers or later retries.
+    pub(crate) fn map_entity_references(&mut self, resolve: impl Fn(u32) -> Option<u32>) {
+        fn state(state: &mut ProjectedState, resolve: &impl Fn(u32) -> Option<u32>) {
+            for value in state.payload.values_mut() { map_entity_value(value, resolve); }
+        }
+        state(&mut self.state, &resolve);
+        for (_, extra) in &mut self.extra_states { state(extra, &resolve); }
+        for (_, value) in &mut self.presentation { map_entity_value(value, &resolve); }
+        if let Some(owner) = &mut self.owner {
+            state(&mut owner.state, &resolve);
+            for extra in &mut owner.extra_states { state(&mut extra.state, &resolve); }
+            for (_, value, _) in &mut owner.presentation {
+                if let Some(value) = value { map_entity_value(value, &resolve); }
+            }
+        }
+    }
+
+    pub(crate) fn presentation_keys_for(&self, view:View) -> Vec<(u16,u32)> {
+        if view==View::Owner {
+            if let Some(owner)=&self.owner {
+                return owner.presentation.iter().map(|(variable,_,_)| {
+                    (if variable.scope==Scope::Entity {0}else{self.event.instance},variable.id)
+                }).collect();
+            }
+        }
+        self.presentation_keys().collect()
+    }
+
     pub(crate) fn presentation_keys(&self) -> impl Iterator<Item = (u16, u32)> + '_ {
         self.presentation.iter().map(|(variable, _)| {
             let owner = match variable.scope {
@@ -72,7 +109,121 @@ impl FrozenVolley {
     }
 }
 
+fn map_entity_value(v: &mut Value, resolve: &impl Fn(u32) -> Option<u32>) {
+    match v {
+        Value::Entity(id) => {
+            if let Some(alias) = resolve(*id) {
+                *id = alias;
+            }
+        }
+        Value::Array(items) => { for item in items { map_entity_value(item, resolve); } }
+        Value::Map(items) => {
+            for (key, item) in items { map_entity_value(key, resolve); map_entity_value(item, resolve); }
+        }
+        _ => {}
+    }
+}
+
 impl ProjectedSnapshot {
+    pub(crate) fn scene(entity: u32, values: Variables) -> Self {
+        Self {
+            entity,
+            view: View::Observer,
+            entity_exclusions: BTreeSet::new(),
+            default_health_exclusion: false,
+            variables: ProjectedVariables {
+                values,
+                ..Default::default()
+            },
+            instances: BTreeMap::new(),
+            callout: 0,
+            callouts: Vec::new(),
+            emit_events: false,
+        }
+    }
+
+    pub(crate) fn mount(
+        &mut self,
+        id: u16,
+        graph: &Graph,
+        parent: Option<(u16, u16)>,
+        values: Variables,
+        states: impl IntoIterator<Item = (u16, StatePayload)>,
+    ) -> Result<(), SnapshotError> {
+        let states = states
+            .into_iter()
+            .map(|(state, payload)| {
+                let site = StateSite {
+                    instance: id,
+                    graph: graph.index,
+                    state,
+                };
+                graph
+                    .state(usize::from(state))
+                    .filter(|node| graph.remote_positions().contains(&node.pos))
+                    .ok_or(SnapshotError::MissingState(site))?;
+                Ok((
+                    state,
+                    ProjectedState {
+                        active: true,
+                        payload,
+                        link: None,
+                        volley: None,
+                    },
+                ))
+            })
+            .collect::<Result<_, SnapshotError>>()?;
+        self.instances.insert(
+            id,
+            ProjectedInstance {
+                graph: graph.index,
+                start_ms: 0,
+                parent,
+                variables: ProjectedVariables {
+                    values,
+                    ..Default::default()
+                },
+                states,
+                events: Vec::new(),
+            },
+        );
+        Ok(())
+    }
+
+    pub(crate) fn mark_state_inactive(&mut self, instance: u16, state: u16) {
+        if let Some(state) = self
+            .instances
+            .get_mut(&instance)
+            .and_then(|instance| instance.states.get_mut(&state))
+        {
+            state.active = false;
+        }
+    }
+
+    const PRACTICE_NAMEPLATE: u32 = 0x0d24;
+
+    /// Rewrite only typed entity references for this peer. Authoritative VM
+    /// identities and non-entity values are not changed.
+    pub(crate) fn map_entity_references(&mut self, resolve: impl Fn(u32) -> Option<u32>) {
+        for v in self.variables.values.values_mut() { map_entity_value(v, &resolve); }
+        for instance in self.instances.values_mut() {
+            for v in instance.variables.values.values_mut() { map_entity_value(v, &resolve); }
+            for state in instance.states.values_mut() {
+                for v in state.payload.values_mut() { map_entity_value(v, &resolve); }
+            }
+        }
+        for action in &mut self.callouts {
+            for v in action.values.values_mut() { map_entity_value(v, &resolve); }
+        }
+    }
+
+    /// Bind the projectile's own script to the same native entity its peer sees.
+    pub(crate) fn rebind_entity(&mut self, entity: u32) {
+        let from = self.entity;
+        self.entity = entity;
+        self.map_entity_references(|id| (id == from).then_some(entity));
+    }
+
     pub fn entity(&self) -> u32 {
         self.entity
     }
@@ -83,6 +234,14 @@ impl ProjectedSnapshot {
 
     pub fn instance_count(&self) -> usize {
         self.instances.len()
+    }
+
+    pub(crate) fn has_instance(&self, instance: u16) -> bool {
+        self.instances.contains_key(&instance)
+    }
+
+    pub(crate) fn state_payload(&self, instance: u16, state: u16) -> Option<&StatePayload> {
+        Some(&self.instances.get(&instance)?.states.get(&state)?.payload)
     }
 
     pub fn acknowledged_callout(&self) -> u32 {
@@ -103,23 +262,70 @@ impl ProjectedSnapshot {
         self
     }
 
-    #[cfg(test)]
     pub(crate) fn has_graph(&self, graph: u32) -> bool {
         self.instances
             .values()
             .any(|instance| instance.graph == graph)
     }
 
+    #[cfg(test)]
+    pub(crate) fn scene_action_positions(&self, graph: u32) -> impl Iterator<Item = u16> + '_ {
+        self.callouts.iter().map(|action| action.callout).filter_map(move |action| {
+            (self.instances.get(&action.instance)?.graph == graph).then_some(action.position)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn graph_has_active_state(&self, graph: u32, state: u16) -> bool {
+        self.instances.values().any(|instance| instance.graph == graph
+            && instance.states.get(&state).is_some_and(|state| state.active))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_graph_effect_from(&self, graph: u32, state: u16, caster: u32) -> bool {
+        self.instances.values().any(|instance| {
+            instance.graph == graph
+                && instance
+                    .states
+                    .get(&state)
+                    .is_some_and(|state| state.active)
+                && instance.variables.values.get(&27) == Some(&Value::Entity(caster))
+        })
+    }
+
+    pub(crate) fn omit_status_instances(&mut self, hidden: &[u16], raw: &crate::script_init::Snapshot) {
+        if !hidden.is_empty() {
+            self.instances.retain(|id, _| !hidden.contains(id));
+            // A hidden effect's entity-wide flag is also visible on the wire.
+            // Restore the unbound base when every provider is hidden for this peer.
+            for (&(owner, variable), providers) in &raw.bindings {
+                if owner == 0 && !providers.is_empty() && providers.iter().all(|p| hidden.contains(&p.instance)) {
+                    if let Some(value) = raw.variables.get(&variable).filter(|v| **v != Value::Null) {
+                        self.variables.seed_value(variable,value.clone());
+                    } else {
+                        self.variables.values.shift_remove(&variable);
+                        self.variables.bindings.remove(&variable);
+                    }
+                }
+            }
+            self.callouts
+                .retain(|action| !hidden.contains(&action.callout.instance));
+        }
+    }
+
+    pub(crate) fn has_practice_nameplate(&self) -> bool {
+        self.has_graph(Self::PRACTICE_NAMEPLATE)
+    }
+
     /// Introduce a Practice Range nameplate after the viewer has acknowledged
     /// both the mode HUD and its body-script parent. The introducing delta
     /// changes only the deferred subtree.
     pub(crate) fn stage_practice_nameplates(&mut self, base: Option<&Self>, can_introduce: bool) {
-        const PRACTICE_NAMEPLATE: u32 = 0x0d24;
         let mut unseen: BTreeSet<_> = self
             .instances
             .iter()
             .filter_map(|(&id, instance)| {
-                (instance.graph == PRACTICE_NAMEPLATE
+                (instance.graph == Self::PRACTICE_NAMEPLATE
                     && base.is_none_or(|base| !base.instances.contains_key(&id)))
                 .then_some(id)
             })
@@ -189,6 +395,15 @@ impl ProjectedSnapshot {
         }
     }
 
+    pub(crate) fn active_spray(&self, instance: u16, state: u16) -> Option<(u64, u64)> {
+        let owner = self.instances.get(&instance)?;
+        let state = owner.states.get(&state)?;
+        match state.payload.get("unlock") {
+            Some(Value::Asset(unlock)) if state.active => Some((owner.start_ms, *unlock)),
+            _ => None,
+        }
+    }
+
     /// The activation counter and absolute start in milliseconds from this frame.
     pub fn volley_identity(&self, instance: u16, state: u16) -> Option<(u16, u64)> {
         self.instances
@@ -199,10 +414,20 @@ impl ProjectedSnapshot {
             .map(|volley| volley.identity)
     }
 
+    #[cfg(test)]
     pub(crate) fn freeze_volley(
         &self,
         event: ShotEvent,
         presentation: Vec<(Variable, Value)>,
+    ) -> Option<FrozenVolley> {
+        self.freeze_volley_with_states(event, presentation, &[])
+    }
+
+    pub(crate) fn freeze_volley_with_states(
+        &self,
+        event: ShotEvent,
+        presentation: Vec<(Variable, Value)>,
+        presentation_states: &[u16],
     ) -> Option<FrozenVolley> {
         let instance = self.instances.get(&event.instance)?;
         let state = instance.states.get(&event.raw_state)?;
@@ -217,6 +442,23 @@ impl ProjectedSnapshot {
         let Value::Integer(count) = state.payload.get("volleys")? else {
             return None;
         };
+        let mut extra_states = Vec::new();
+        for &raw in presentation_states {
+            if raw == event.raw_state {
+                continue;
+            }
+            if !extra_states.iter().any(|(existing, _)| *existing == raw) {
+                extra_states.push((
+                    raw,
+                    ProjectedState {
+                        active: true,
+                        payload: StatePayload::new(),
+                        link: None,
+                        volley: None,
+                    },
+                ));
+            }
+        }
         Some(FrozenVolley {
             event,
             parent: instance.parent,
@@ -230,13 +472,118 @@ impl ProjectedSnapshot {
                             && self.entity_exclusions.contains(&variable.id))
                 })
                 .collect(),
+            extra_states,
+            owner: None,
         })
+    }
+
+    /// Preserve the H1 memento sampled for the same shot. Observer stacks have
+    /// empty H0 payloads and unbound values, so they cannot stand in for H1.
+    pub(crate) fn capture_owner_volley(&self, volley: &mut FrozenVolley) -> bool {
+        if self.view != View::Owner || self.entity != volley.event.entity {return false;}
+        let Some(instance) = self.instances.get(&volley.event.instance).filter(|instance|
+            instance.graph == volley.event.graph && instance.parent == volley.parent) else {return false;};
+        let Some(state) = instance.states.get(&volley.event.raw_state).filter(|state|
+            state.volley.map(|v|v.identity) == volley.state.volley.map(|v|v.identity)
+                && state.payload.get("volleys") == volley.state.payload.get("volleys")) else {return false;};
+        let mut extra_states = Vec::new();
+        for (raw, _) in &volley.extra_states {
+            let Some(extra) = instance.states.get(raw).filter(|state|state.active) else {return false;};
+            extra_states.push(OwnerVolleyState {
+                instance:volley.event.instance,raw:*raw,graph:instance.graph,
+                parent:instance.parent,state:extra.clone(),
+            });
+        }
+        let presentation = volley.presentation.iter().map(|(variable,_)| {
+            let values = match variable.scope {Scope::Entity=>&self.variables,Scope::Instance=>&instance.variables};
+            (*variable,values.values.get(&variable.id).cloned(),values.bindings.get(&variable.id).cloned())
+        }).collect();
+        volley.owner = Some(OwnerVolley::new(state.clone(),extra_states,presentation));
+        true
+    }
+
+    fn retain_owner_volley(&mut self, volley: &FrozenVolley) -> bool {
+        let Some(owner) = &volley.owner else {return false;};
+        let Some(_instance) = self.instances.get(&volley.event.instance).filter(|instance|
+            instance.graph == volley.event.graph && instance.parent == volley.parent) else {return false;};
+        if !owner.extra_states.iter().all(|state|self.instances.get(&state.instance)
+            .is_some_and(|instance|instance.graph==state.graph && instance.parent==state.parent)) {
+            return false;
+        }
+        let instance=self.instances.get_mut(&volley.event.instance).expect("validated source");
+        instance.states.insert(volley.event.raw_state,owner.state.clone());
+        for state in &owner.extra_states {
+            self.instances.get_mut(&state.instance).expect("validated provider").states.insert(state.raw,state.state.clone());
+        }
+        let instance=self.instances.get_mut(&volley.event.instance).expect("validated source");
+        for (variable,value,bindings) in &owner.presentation {
+            let values = match variable.scope {Scope::Entity=>&mut self.variables,Scope::Instance=>&mut instance.variables};
+            // StartFiring's pre-volley seed is emitted once by the encoder.
+            // Ammunition remains live while later rounds await native creates.
+            if !owner.is_ammo(*variable) {
+                if let Some(value)=value {values.values.insert(variable.id,value.clone());}
+                else {values.values.shift_remove(&variable.id);}
+            }
+            if let Some(bindings)=bindings {values.bindings.insert(variable.id,bindings.clone());}
+            else {values.bindings.remove(&variable.id);}
+        }
+        true
+    }
+
+    fn has_owner_volley(&self, volley: &FrozenVolley) -> bool {
+        let Some(owner)=&volley.owner else {return false;};
+        self.instances.get(&volley.event.instance).is_some_and(|instance| {
+            instance.graph == volley.event.graph && instance.parent == volley.parent
+                && instance.states.get(&volley.event.raw_state)==Some(&owner.state)
+                && owner.extra_states.iter().all(|state|self.instances.get(&state.instance)
+                    .is_some_and(|provider|provider.graph==state.graph && provider.parent==state.parent
+                        && provider.states.get(&state.raw)==Some(&state.state)))
+                && owner.presentation.iter().all(|(variable,value,bindings)| {
+                    let values=match variable.scope {Scope::Entity=>&self.variables,Scope::Instance=>&instance.variables};
+                    (owner.is_ammo(*variable) || values.values.get(&variable.id)==value.as_ref())
+                        && values.bindings.get(&variable.id)==bindings.as_ref()
+                })
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn volley_mismatch(&self, volley: &FrozenVolley) -> Vec<String> {
+        let mut problems=Vec::new();
+        let Some(owner)=&volley.owner else {return vec!["no H1 capture".into()];};
+        let Some(instance)=self.instances.get(&volley.event.instance) else {
+            return vec!["source instance missing".into()];
+        };
+        if instance.graph != volley.event.graph || instance.parent != volley.parent {
+            problems.push("source graph/parent differs".into());
+        }
+        if instance.states.get(&volley.event.raw_state)!=Some(&owner.state) {
+            problems.push(format!("volley state {:?} != {:?}",instance.states.get(&volley.event.raw_state),owner.state));
+        }
+        for state in &owner.extra_states {
+            if !self.instances.get(&state.instance).is_some_and(|provider|
+                provider.graph==state.graph && provider.parent==state.parent
+                    && provider.states.get(&state.raw)==Some(&state.state)) {
+                problems.push(format!("provider {}:{} expected {:?} got {:?}",
+                    state.instance,state.raw,state.state,self.instances.get(&state.instance)
+                        .and_then(|provider|provider.states.get(&state.raw))));
+            }
+        }
+        for (variable,value,bindings) in &owner.presentation {
+            let values=match variable.scope {Scope::Entity=>&self.variables,Scope::Instance=>&instance.variables};
+            if (!owner.is_ammo(*variable) && values.values.get(&variable.id)!=value.as_ref())
+                || values.bindings.get(&variable.id)!=bindings.as_ref() {
+                problems.push(format!("var {:?} expected {:?}/{:?} got {:?}/{:?}",variable,value,bindings,
+                    values.values.get(&variable.id),values.bindings.get(&variable.id)));
+            }
+        }
+        problems
     }
 
     pub(crate) fn retain_volley(&mut self, volley: &FrozenVolley) -> bool {
         if self.entity != volley.event.entity {
             return false;
         }
+        if self.view == View::Owner {return self.retain_owner_volley(volley);}
         if let Some(instance) = self
             .instances
             .get_mut(&volley.event.instance)
@@ -247,12 +594,15 @@ impl ProjectedSnapshot {
             instance
                 .states
                 .insert(volley.event.raw_state, volley.state.clone());
+            for (raw, extra) in &volley.extra_states {
+                instance.states.insert(*raw, extra.clone());
+            }
             for (variable, value) in &volley.presentation {
-                let values = match variable.scope {
-                    Scope::Entity => &mut self.variables.values,
-                    Scope::Instance => &mut instance.variables.values,
+                let variables = match variable.scope {
+                    Scope::Entity => &mut self.variables,
+                    Scope::Instance => &mut instance.variables,
                 };
-                values.insert(variable.id, value.clone());
+                variables.seed_value(variable.id, value.clone());
             }
             true
         } else {
@@ -261,6 +611,9 @@ impl ProjectedSnapshot {
     }
 
     pub(crate) fn has_volley(&self, volley: &FrozenVolley) -> bool {
+        if self.view == View::Owner {
+            return self.entity == volley.event.entity && self.has_owner_volley(volley);
+        }
         let event = volley.event;
         self.entity == event.entity
             && self
@@ -270,13 +623,19 @@ impl ProjectedSnapshot {
                     instance.graph == event.graph && instance.parent == volley.parent
                 })
                 .is_some_and(|instance| {
-                    instance.states.get(&event.raw_state) == Some(&volley.state)
+                    let state_matches = instance.states.get(&event.raw_state) == Some(&volley.state);
+                    state_matches
+                        && volley
+                            .extra_states
+                            .iter()
+                            .all(|(raw, extra)| instance.states.get(raw) == Some(extra))
                         && volley.presentation.iter().all(|(variable, value)| {
-                            let values = match variable.scope {
-                                Scope::Entity => &self.variables.values,
-                                Scope::Instance => &instance.variables.values,
+                            let variables = match variable.scope {
+                                Scope::Entity => &self.variables,
+                                Scope::Instance => &instance.variables,
                             };
-                            values.get(&variable.id) == Some(value)
+                            variables.values.get(&variable.id) == Some(value)
+                                && !variables.bindings.contains_key(&variable.id)
                         })
                 })
     }
@@ -287,6 +646,8 @@ impl ProjectedSnapshot {
         chunk: u32,
         frame: u32,
         changes: &BTreeSet<crate::script_stream::ChangeKey>,
+        detailed: bool,
+        playtest: bool,
     ) {
         use crate::script_expr::Scope;
         use crate::script_stream::ChangeKey;
@@ -310,7 +671,7 @@ impl ProjectedSnapshot {
                         _ => None,
                     }
                 });
-                if sent_state || written_ammo.is_some() {
+                if detailed && (sent_state || written_ammo.is_some()) {
                     let (counter, start_ms) = volley.identity;
                     let introduced = changes.contains(&ChangeKey::VolleyIntroduction(id, raw));
                     crate::owner_trace::record(format_args!(
@@ -318,16 +679,21 @@ impl ProjectedSnapshot {
                         self.entity, state.active
                     ));
                 }
+                if let Some(ammo) = written_ammo.filter(|_| playtest) {
+                    let (counter, start_ms) = volley.identity;
+                    crate::owner_trace::playtest(format_args!(
+                        "owner-ammo body={:08x} chunk={chunk} frame={frame} instance={id} state={raw} active={} counter={counter} start_ms={start_ms} sent_ammo={ammo}",
+                        self.entity, state.active,
+                    ));
+                }
             }
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn entity_variables(&self) -> &Variables {
         &self.variables.values
     }
 
-    #[cfg(test)]
     pub(crate) fn instance_variables(&self, instance: u16) -> Option<&Variables> {
         Some(&self.instances.get(&instance)?.variables.values)
     }
@@ -353,11 +719,46 @@ pub(crate) struct FrozenVolley {
     parent: Option<(u16, u16)>,
     state: ProjectedState,
     presentation: Vec<(Variable, Value)>,
+    extra_states: Vec<(u16, ProjectedState)>,
+    owner: Option<OwnerVolley>,
+}
+
+#[derive(Clone, Debug)]
+struct OwnerVolley {
+    state: ProjectedState,
+    extra_states: Vec<OwnerVolleyState>,
+    presentation: Vec<(Variable, Option<Value>, Option<Vec<script_wire::Binding>>)>,
+}
+
+impl OwnerVolley {
+    fn new(state: ProjectedState, extra_states: Vec<OwnerVolleyState>,
+        mut presentation: Vec<(Variable, Option<Value>, Option<Vec<script_wire::Binding>>)>) -> Self {
+        if let Some((ammo_var, ammo0)) = state.volley.and_then(|volley|volley.ammo) {
+            if let Some((_, value, _)) = presentation.iter_mut().find(|(variable,_,_)|*variable==ammo_var) {
+                *value = Some(Value::Integer(ammo0));
+            }
+        }
+        Self {state, extra_states, presentation}
+    }
+
+    fn is_ammo(&self, variable: Variable) -> bool {
+        self.state.volley.and_then(|volley|volley.ammo).is_some_and(|(ammo,_)|ammo==variable)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct OwnerVolleyState {
+    instance: u16,
+    raw: u16,
+    graph: u32,
+    parent: Option<(u16,u16)>,
+    state: ProjectedState,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ProjectedInstance {
     pub(super) graph: u32,
+    pub(super) start_ms: u64,
     pub(super) parent: Option<(u16, u16)>,
     pub(super) variables: ProjectedVariables,
     pub(super) states: BTreeMap<u16, ProjectedState>,
@@ -473,7 +874,10 @@ pub enum SnapshotError {
     UnsupportedState {
         site: StateSite,
         class: String,
-        kind: StateKind,
+        /// Boxed: the payload variants of `StateKind` include the full
+        /// static-trace record; the error must stay below Clippy's
+        /// large-`Err` threshold that every projection result carries.
+        kind: Box<StateKind>,
     },
     UnsupportedTimer {
         site: StateSite,
@@ -606,6 +1010,13 @@ pub(crate) struct SceneProjection<'a> {
     pub encoder: SnapshotEncoder<'a>,
 }
 
+/// A room actor's immutable observer frame, shared by all its viewers.
+pub(crate) struct StaticSceneBaseline {
+    pub snapshot: ProjectedSnapshot,
+    pub payload: crate::bits::BitWriter,
+}
+
+#[derive(Clone, Copy)]
 pub struct SnapshotEncoder<'a> {
     pub(super) graphs: &'a GraphStore,
     pub(super) codecs: &'a CodecTable,

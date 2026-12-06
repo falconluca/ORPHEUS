@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "case_id": "script-persistent-message.native-shape.synthetic.v1",
+  "evidence": "synthetic-native",
+  "target_build": 104319,
+  "native_contract": {
+    "sender": "D4C3E0",
+    "receiver": "D51420",
+    "manager": "D9A770/D9AD40/D9B440",
+    "reference": [
+      "ORPHEUS-main/src/ow174/game/script/message_state.py",
+      "ORPHEUS-main/src/ow174/game/script/message_receiver.py",
+      "ORPHEUS-main/src/ow174/game/script/message_manager.py"
+    ],
+    "scope": "Dedicated-server primary channel. Synthetic placements/topics are not game offsets.",
+    "message_manager_reference_sha256": "b2a7708e7de8b563b5f01cf268097ed99643b9240f55c2dcb82122088a21462f"
+  },
+  "input": {
+    "source": 4001,
+    "target": 4002,
+    "targets_variable": 901,
+    "placements": [
+      {
+        "graph": 7201,
+        "node_base": 0,
+        "topic": "0x0240000000007E01"
+      },
+      {
+        "graph": 7207,
+        "node_base": 7,
+        "topic": "0x0240000000007E02"
+      }
+    ]
+  },
+  "expected": {
+    "late_target_publication": true,
+    "one_shot_is_not_persistent": true,
+    "receiver_lifecycle": [
+      "begin_idle",
+      "late_target_receive",
+      "unchanged_sender_keeps_wait_clock",
+      "sender_params_refresh",
+      "retarget_exits_old_receive",
+      "end_exits_receive",
+      "retired_source_pruned",
+      "startup_without_identity_deferred"
+    ]
+  },
+  "priority_cases": [
+    {
+      "name": "priority_before_order",
+      "senders": [
+        {
+          "name": "low",
+          "priority": 1,
+          "prefer_later": true,
+          "frame": 20,
+          "sequence": 1
+        },
+        {
+          "name": "high",
+          "priority": 2,
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": 0
+        }
+      ],
+      "selected": "high"
+    },
+    {
+      "name": "equal_prefer_earlier",
+      "senders": [
+        {
+          "name": "late",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 20,
+          "sequence": 0
+        },
+        {
+          "name": "early",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": 4
+        }
+      ],
+      "selected": "early"
+    },
+    {
+      "name": "equal_prefer_later",
+      "senders": [
+        {
+          "name": "early",
+          "priority": 0,
+          "prefer_later": true,
+          "frame": 10,
+          "sequence": 0
+        },
+        {
+          "name": "late",
+          "priority": 0,
+          "prefer_later": true,
+          "frame": 20,
+          "sequence": 0
+        }
+      ],
+      "selected": "late"
+    },
+    {
+      "name": "ordering_flag_before_frame",
+      "senders": [
+        {
+          "name": "new_early_flag",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 20,
+          "sequence": 0
+        },
+        {
+          "name": "old_later_flag",
+          "priority": 0,
+          "prefer_later": true,
+          "frame": 10,
+          "sequence": 0
+        }
+      ],
+      "selected": "old_later_flag"
+    },
+    {
+      "name": "unordered_float_equal_branch",
+      "senders": [
+        {
+          "name": "finite",
+          "priority": 100,
+          "prefer_later": false,
+          "frame": 20,
+          "sequence": 0
+        },
+        {
+          "name": "nan_earlier",
+          "priority": "nan",
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": 0
+        }
+      ],
+      "selected": "nan_earlier"
+    },
+    {
+      "name": "sequence_sign_extension",
+      "senders": [
+        {
+          "name": "negative_sequence",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": -2
+        },
+        {
+          "name": "positive_sequence",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 20,
+          "sequence": 1
+        }
+      ],
+      "selected": "positive_sequence"
+    },
+    {
+      "name": "equal_order_preserves_early_flag",
+      "senders": [
+        {
+          "name": "first",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": 1
+        },
+        {
+          "name": "second",
+          "priority": 0,
+          "prefer_later": false,
+          "frame": 10,
+          "sequence": 1
+        }
+      ],
+      "selected": "first"
+    },
+    {
+      "name": "equal_order_replaces_later_flag",
+      "senders": [
+        {
+          "name": "first",
+          "priority": 0,
+          "prefer_later": true,
+          "frame": 10,
+          "sequence": 1
+        },
+        {
+          "name": "second",
+          "priority": 0,
+          "prefer_later": true,
+          "frame": 10,
+          "sequence": 1
+        }
+      ],
+      "selected": "second"
+    }
+  ],
+  "registry_sequence_cases": [
+    {
+      "operation": "emptyA",
+      "expected_sequence": -1
+    },
+    {
+      "operation": "targetB",
+      "expected_sequence": 0
+    },
+    {
+      "operation": "first_targetA",
+      "expected_sequence": 1
+    },
+    {
+      "operation": "refreshB_two_targets",
+      "expected_sequence": 0
+    },
+    {
+      "operation": "first_targetC",
+      "expected_sequence": 4
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "case_id": "room-script-actor-publication.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "target_build": 104319,
+  "definition": "0x0400000000007127",
+  "position": [
+    13,
+    2,
+    7
+  ],
+  "cases": [
+    {
+      "name": "static model and script without contact receiver",
+      "components": [
+        "STUModelComponent",
+        "STUStatescriptComponent"
+      ],
+      "graph": 42,
+      "codecs": true,
+      "published": true
+    },
+    {
+      "name": "script actor without model still has authored roots",
+      "components": [
+        "STUStatescriptComponent"
+      ],
+      "graph": 42,
+      "codecs": true,
+      "published": true
+    },
+    {
+      "name": "model without declared script component",
+      "components": [
+        "STUModelComponent"
+      ],
+      "graph": 42,
+      "codecs": true,
+      "published": false
+    },
+    {
+      "name": "script component without admitted roots",
+      "components": [
+        "STUStatescriptComponent"
+      ],
+      "graph": 404,
+      "codecs": true,
+      "published": false
+    },
+    {
+      "name": "script actor without native codecs",
+      "components": [
+        "STUStatescriptComponent"
+      ],
+      "graph": 42,
+      "codecs": false,
+      "published": false
+    }
+  ],
+  "bundle": {
+    "build": 104319,
+    "graphs": [
+      {
+        "index": 42,
+        "items": 2,
+        "entries": [
+          0
+        ],
+        "states": [
+          1
+        ],
+        "remote": [
+          1
+        ],
+        "sync_vars": [],
+        "header": {
+          "m_statesBitCount": 1,
+          "m_nodesBitCount": 2,
+          "m_remoteSyncNodesBitCount": 1,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "state": null,
+            "class": "STUStatescriptEntry",
+            "fields": {
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            },
+            "remote": -1,
+            "client_only": false,
+            "server_only": false
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "state": 0,
+            "remote": 0,
+            "class": "STUStatescriptState",
+            "fields": {
+              "m_2BBEEAB8": 1
+            },
+            "client_only": false,
+            "server_only": false
+          }
+        ],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {}
+      }
+    ],
+    "persistent_projectiles": {},
+    "version": 1,
+    "bodies": {},
+    "missing": []
+  }
+}

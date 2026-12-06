@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "evidence": "synthetic-rust",
+  "case_id": "repeated-ultimate-cast-presentation.v1",
+  "input": {
+    "casts": [
+      85,
+      900,
+      1715
+    ],
+    "end_frame": 1780,
+    "second_cast_drop_frames": 8,
+    "third_cast_ack_delay_frames": 8
+  },
+  "expected": {
+    "activation_counters": [
+      1,
+      2,
+      3
+    ],
+    "max_ack_delay_frames": 12,
+    "clip_milliseconds": 500
+  }
+}

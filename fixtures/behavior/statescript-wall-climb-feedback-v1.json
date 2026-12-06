@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.wall-climb-feedback.v1",
+  "target_build": 104319,
+  "evidence": "104319 92ED01D0 vtable70 D288E0: output+128 written by vector setter1B95660; +130 by float setter1B949A0. Body movement sampler1C7:7 maps bits7/8 to entity474/1204; Genji0157:28/raw16 reads instance1630/1631. Follow-up104319 D28B75: kind2 output admission requires the native path record; inactive point1630 and orientation1631 remain zero. Wall normal belongs to798 output1207.",
+  "input": {
+    "wall_distance": 0.45,
+    "wall_normal": [
+      0,
+      0,
+      -1
+    ],
+    "climb_speed": 7.5,
+    "jump_button": 64,
+    "finite_drive_profile": {
+      "class": "STU_D906F79D",
+      "m_49138914": 1.0
+    }
+  },
+  "expected": {
+    "normal_type": "Vector",
+    "progress_type": "Float",
+    "no_contact_normal": [
+      0,
+      0,
+      0
+    ],
+    "no_contact_progress": 0,
+    "contact_variable": 1204,
+    "inactive_mantle_point": [
+      0,
+      0,
+      0
+    ],
+    "inactive_mantle_orientation": 0
+  },
+  "acceptance": "Synthetic production-VM regression; native prepared body and original-client animation are separate checks."
+}

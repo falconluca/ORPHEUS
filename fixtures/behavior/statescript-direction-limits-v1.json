@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript-direction-limits.synthetic.v1",
+  "source": {
+    "basis": "Synthetic vectors and angle bounds evaluated by the ORPHEUS Python expression helper.",
+    "native_missing_limit": "Mapped104319 SHA3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d: CEB820 limits atCEBB78..CEBBAA call8F62E0 with XMM3=0. PointerNULL returns that default at8F62EF/8F6342."
+  },
+  "evidence": "synthetic",
+  "input": [
+    {
+      "name": "yaw outside its bound",
+      "direction": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        30.0,
+        0.0
+      ],
+      "expected": [
+        0.5,
+        0.0,
+        0.8660254
+      ]
+    },
+    {
+      "name": "scaled direction with pitch outside its bound",
+      "direction": [
+        0.0,
+        -3.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        5.0,
+        30.0
+      ],
+      "expected": [
+        0.0,
+        -0.5,
+        0.8660254
+      ]
+    },
+    {
+      "name": "shorter arc across the yaw boundary",
+      "direction": [
+        0.17364818,
+        0.0,
+        -0.98480775
+      ],
+      "reference": [
+        -0.17364818,
+        0.0,
+        -0.98480775
+      ],
+      "limits": [
+        10.0,
+        0.0
+      ],
+      "expected": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    },
+    {
+      "name": "angle already inside the bound",
+      "direction": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        50.0,
+        10.0
+      ],
+      "expected": [
+        0.70710678,
+        0.0,
+        0.70710678
+      ]
+    },
+    {
+      "name": "zero direction",
+      "direction": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        50.0,
+        10.0
+      ],
+      "expected": null
+    },
+    {
+      "name": "negative angle limit",
+      "direction": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        30.0,
+        -1.0
+      ],
+      "expected": null
+    },
+    {
+      "name": "missing pitch limit uses native zero degrees",
+      "direction": [
+        1.0,
+        -1.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        30.0,
+        null
+      ],
+      "expected": [
+        0.5,
+        0.0,
+        0.8660254
+      ]
+    },
+    {
+      "name": "missing yaw limit uses native zero degrees",
+      "direction": [
+        1.0,
+        -1.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        null,
+        30.0
+      ],
+      "expected": [
+        0.0,
+        -0.5,
+        0.8660254
+      ]
+    },
+    {
+      "name": "both missing limits select reference direction",
+      "direction": [
+        1.0,
+        -1.0,
+        0.0
+      ],
+      "reference": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        null,
+        null
+      ],
+      "expected": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "missing yaw preserves reference heading",
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "reference": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "limits": [
+        null,
+        20.0
+      ],
+      "expected": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "relative_target": {
+    "direction": [
+      1.0,
+      -1.0,
+      0.0
+    ],
+    "reference": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "yaw_limit": 70.0,
+    "pitch_limit": null,
+    "distance": 3.0,
+    "origin": [
+      10.0,
+      4.0,
+      5.0
+    ],
+    "expected": [
+      12.8190775,
+      4.0,
+      6.0260606
+    ],
+    "control": "A missing pitch limit must not turn ClampDirection into Null and collapse a transformed movement target onto its actor origin."
+  }
+}

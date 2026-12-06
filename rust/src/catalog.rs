@@ -34,6 +34,9 @@ pub struct ItemDb {
     pub hero_names: IndexMap<u64, String>,
     pub hero_classes: IndexMap<u64, Option<String>>,
     pub(crate) npc_heroes: Vec<u64>,
+    pub(crate) wheel_voice_effects: HashMap<u64, u64>,
+    pub(crate) emote_aliases: HashMap<u64, u64>,
+    pub(crate) emote_blend_trees: HashMap<u64, u64>,
     team_skin_pairs: HashMap<u64, u64>,
 }
 
@@ -70,22 +73,17 @@ struct RawEntry {
     loot_box_type: Option<String>,
 }
 
-fn read_optional<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
-    match fs::read(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
-        Err(error) => Err(io::Error::new(
-            error.kind(),
-            format!("{}: {error}", path.display()),
-        )),
-        Ok(bytes) => serde_json::from_slice::<Option<T>>(&bytes)
-            .map(Option::unwrap_or_default)
-            .map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: {error}", path.display()),
-                )
-            }),
-    }
+fn read_required<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+    let bytes = fs::read(path)
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
+    serde_json::from_slice::<Option<T>>(&bytes)
+        .map(Option::unwrap_or_default)
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {error}", path.display()),
+            )
+        })
 }
 
 fn guid_index(value: &str) -> Option<u64> {
@@ -127,16 +125,44 @@ fn invalid_guid(kind: &str, value: &str) -> io::Error {
     )
 }
 
+fn load_unlock_assets(path: &Path, asset_type: u16) -> io::Result<HashMap<u64, u64>> {
+    let rows: HashMap<String, String> = read_required(path)?;
+    let parse = |text: &str, kind: u64| {
+        crate::runtime::format::parse_guid(text)
+            .filter(|&id| id >> 48 == kind && id & 0x0000_ffff_ffff_ffff != 0)
+            .ok_or_else(|| invalid_guid("unlock asset", text))
+    };
+    rows.into_iter()
+        .map(|(unlock, asset)| {
+            Ok((
+                parse(&unlock, 0x0250)?,
+                parse(&asset, u64::from(asset_type))?,
+            ))
+        })
+        .collect()
+}
+
 impl ItemDb {
     /// Load the catalog JSON files from a prepared runtime's data directory.
     pub fn load(data_dir: &Path) -> io::Result<Self> {
         let heroes: IndexMap<String, RawHero> =
-            read_optional(&data_dir.join("extracted_heroes.json"))?;
+            read_required(&data_dir.join("extracted_heroes.json"))?;
         let items: IndexMap<String, RawGroups> =
-            read_optional(&data_dir.join("extracted_items.json"))?;
-        let general: RawGroups = read_optional(&data_dir.join("extracted_general_unlocks.json"))?;
+            read_required(&data_dir.join("extracted_items.json"))?;
+        let general: RawGroups = read_required(&data_dir.join("extracted_general_unlocks.json"))?;
 
-        let mut catalog = Self::default();
+        let mut catalog = Self {
+            wheel_voice_effects: load_unlock_assets(
+                &data_dir.join("voice_effects_174.json"),
+                0x0300,
+            )?,
+            emote_aliases: load_unlock_assets(&data_dir.join("emote_aliases_174.json"), 0x0c80)?,
+            emote_blend_trees: load_unlock_assets(
+                &data_dir.join("emote_blend_trees_174.json"),
+                0x0040,
+            )?,
+            ..Self::default()
+        };
         for (guid, hero) in heroes {
             let Some(name) = hero.name.filter(|name| !name.is_empty()) else {
                 continue;
@@ -468,6 +494,13 @@ mod tests {
                            {"GUID":"01.0A5","Name":null,"Categories":null}]}"#,
         )
         .unwrap();
+        for name in [
+            "voice_effects_174.json",
+            "emote_aliases_174.json",
+            "emote_blend_trees_174.json",
+        ] {
+            fs::write(data.path().join(name), b"{}").unwrap();
+        }
 
         let catalog = ItemDb::load(data.path()).unwrap();
         let ids: Vec<_> = catalog.unlocks.keys().map(|id| id ^ UNLOCK_BASE).collect();
@@ -491,9 +524,13 @@ mod tests {
     }
 
     #[test]
-    fn missing_metadata_is_empty_and_invalid_metadata_errors() {
+    fn missing_or_invalid_metadata_errors() {
         let data = tempfile::tempdir().unwrap();
-        assert!(ItemDb::load(data.path()).unwrap().unlocks.is_empty());
+        assert_eq!(
+            ItemDb::load(data.path()).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        fs::write(data.path().join("extracted_heroes.json"), b"{}").unwrap();
         fs::write(data.path().join("extracted_items.json"), b"{").unwrap();
         let error = ItemDb::load(data.path()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);

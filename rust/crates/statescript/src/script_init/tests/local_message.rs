@@ -290,3 +290,80 @@ fn message_receiver_resolves_all_bindings_before_writes_or_state_exit() {
         }
     }
 }
+#[test]
+fn body_death_exposes_only_the_terminal_hits_authored_tags_to_the_death_entry() {
+    let fixture = graph(
+        67,
+        vec![node(
+            0,
+            "STUStatescriptEntryGameMessage",
+            None,
+            json!({
+                "m_gameMessage":{"m_gameMessage":"0x024000000000003E"},
+                "m_params":[{"m_B5051BCE":"0x0A4000000000003D","m_out_Var":var(607,true)}]
+            }),
+        )],
+        json!([]),
+        json!([0]),
+    );
+    let mut component = Component::start(
+        Arc::new(store(vec![fixture])),
+        41,
+        Variables::new(),
+        vec![Root::new(1, 67)],
+        10,
+        &mut EmptyWorld,
+        MAX_INIT_WORK,
+    )
+    .unwrap();
+    let mut tags = HitTags::EMPTY;
+    assert!(tags.push(0x0d80_0000_0000_3a01));
+    assert!(tags.push(0x0d80_0000_0000_4af2));
+    assert_eq!(
+        component
+            .queue_body_death_with_tags(42, false, None, tags, None)
+            .unwrap(),
+        1
+    );
+    component.run_now(&mut EmptyWorld).unwrap();
+    assert_eq!(
+        component.snapshot().unwrap().variables[&607],
+        Value::Array(vec![
+            Value::Asset(0x0d80_0000_0000_3a01),
+            Value::Asset(0x0d80_0000_0000_4af2),
+        ])
+    );
+    assert_eq!(component.queue_body_death(0, false, None, None).unwrap(), 1);
+    component.run_now(&mut EmptyWorld).unwrap();
+    assert_eq!(
+        component.snapshot().unwrap().variables[&607],
+        Value::Array(vec![])
+    );
+}
+
+
+#[test]
+fn body_death_preserves_boost_sources_separately_from_the_killing_weapon() {
+    let fixture: Json = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"), "/../../../fixtures/behavior/ray-amplification-surface-v1.json"
+    ))).unwrap();
+    let attribution=&fixture["attribution"];
+    let fixture_graph=graph(68,vec![node(0,"STUStatescriptEntryGameMessage",None,json!({
+        "m_gameMessage":{"m_gameMessage":"0x024000000000003E"},
+        "m_params":[
+            {"m_B5051BCE":"0x0A400000000003E7","m_out_Var":var(608,true)},
+            {"m_B5051BCE":"0x0A400000000003E6","m_out_Var":var(609,true)}]
+    }))],json!([]),json!([0]));
+    let mut component=Component::start(Arc::new(store(vec![fixture_graph])),41,Variables::new(),
+        vec![Root::new(1,68)],10,&mut EmptyWorld,MAX_INIT_WORK).unwrap();
+    let sources:Vec<u32>=serde_json::from_value(attribution["sources_input"].clone()).unwrap();
+    let killer=attribution["killer"].as_u64().unwrap() as u32;
+    let weapon=crate::script_graph::asset_guid(&attribution["loadout"]).unwrap();
+    component.queue_body_death_with_sources(killer,false,Some(weapon),HitTags::EMPTY,&sources,None).unwrap();
+    component.run_now(&mut EmptyWorld).unwrap();
+    let expected:Vec<u32>=serde_json::from_value(attribution["sources_expected"].clone()).unwrap();
+    assert_eq!(component.snapshot().unwrap().variables[&608],Value::Array(expected.into_iter().map(Value::Entity).collect()));
+    assert_eq!(component.snapshot().unwrap().variables[&609],Value::Asset(weapon));
+    component.queue_body_death(killer,false,None,None).unwrap();component.run_now(&mut EmptyWorld).unwrap();
+    assert_eq!(component.snapshot().unwrap().variables[&608],Value::Array(vec![]));
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "case_id": "practice-nano-boost-v1",
+  "build": 104319,
+  "ally": "Roadhog",
+  "ally_distance_metres": 8,
+  "wounded_health": 100,
+  "instant_heal": 250,
+  "outgoing_multiplier": 1.5,
+  "incoming_multiplier": 0.5,
+  "duration_seconds": 8,
+  "recipient_graph": 2975,
+  "source": "Synthetic Practice Range inputs. Ana presses Q without a target, then faces a wounded ally and presses Q again."
+}

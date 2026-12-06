@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "case_id": "reinhardt-cast-recovery-v1",
+  "evidence": "synthetic-input-prepared-room",
+  "target_build": 104319,
+  "input": { "idle": 12, "cast": 70, "release": 55, "charge_handoff": 190, "primary": 360, "walk": 12 },
+  "expected": { "minimum_sweeps_after_each_cast": 5, "alternating_sides": [1, 2], "owner_ack": true }
+}

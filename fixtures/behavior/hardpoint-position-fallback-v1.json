@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "case_id": "hardpoint.position-fallback.v1",
+  "target_build": 104319,
+  "evidence": {
+    "native_mapped_sha256": "3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d",
+    "position_consumer_rva": "0x00D19970",
+    "failed_frame_query": "D19C65 calls1AFCD30; false atD19C6A continues actor transform; D19FA9 selects unparented actor+60; D1A0A7/D1A0CD copies its translation.",
+    "scope": "Known actor position only when a prepared definition has no model inventory. This does not prove a missing native attachment or export its precise transform. No eye offset or invented basis."
+  },
+  "hardpoint": "0x0DC0000000000014",
+  "position": [3.0, 4.0, 5.0],
+  "bundle": {
+    "version": 1,
+    "missing": [],
+    "graphs": [],
+    "bodies": {},
+    "entities": {
+      "0x0400000000007201": {"name": "Known legacy actor", "graphs": [], "weapons": []},
+      "0x0400000000007202": {
+        "name": "Known partial model",
+        "graphs": [],
+        "weapons": [],
+        "model_hardpoints": [{
+          "skin": "0x0000000000000000",
+          "hardpoints": ["0x0DC0000000000014"],
+          "reference_positions": {"0x0DC0000000000014": [0.25, 0.75, -0.5]}
+        }]
+      }
+    }
+  },
+  "models": [
+    {"name": "known actor without inventory", "definition": "0x0400000000007201", "skin": 0, "fallback": true},
+    {"name": "known attachment with incomplete frame", "definition": "0x0400000000007202", "skin": 0, "fallback": false},
+    {"name": "unknown selected skin", "definition": "0x0400000000007202", "skin": 1, "fallback": false},
+    {"name": "unknown definition", "definition": "0x0400000000007203", "skin": 0, "fallback": false}
+  ],
+  "controls": [
+    "FC99C77E position alone may request fallback after no frame.",
+    "Available frames take precedence and non-finite frames never fall back.",
+    "EE66D6C3 and24087C9E basis consumers never request position fallback.",
+    "Unknown and retired actors, partial model frames and non-finite positions remain unavailable.",
+    "A prior immutable living snapshot retains its own actor position after replacement or retirement."
+  ],
+  "acceptance": "Synthetic provider/evaluator contract and prepared gancho/visor execution are separate from native animation acceptance. Exact NPC hardpoint positioning still requires a verified NPC model export."
+}

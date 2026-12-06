@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "case_id": "team-reveal-v1",
+  "build": 104319,
+  "hero": "Widowmaker",
+  "cast_seconds": 0.65,
+  "duration_seconds": 15,
+  "radius_metres": 200,
+  "scenario": "A fully charged caster presses ultimate once. A living enemy behind solid map geometry gains the stock reveal effect for the caster and a teammate. Friendly bodies stay unmarked. After expiry the enemy loses the effect.",
+  "client_acceptance": "pending"
+}

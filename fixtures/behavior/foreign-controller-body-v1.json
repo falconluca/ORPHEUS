@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "case_id": "foreign-controller-body.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic",
+    "contract": "Recipient scripts resolve an instigator controller through the frozen room controller/body relation; they do not substitute the recipient."
+  },
+  "input": {
+    "player_body": 30,
+    "controller": 20,
+    "unknown_controller": 21,
+    "graph": 42
+  },
+  "expected": {
+    "known_body": 30,
+    "unbound_body": 0,
+    "unknown": "unavailable",
+    "retired_snapshot": "unchanged"
+  }
+}

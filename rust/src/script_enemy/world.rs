@@ -214,13 +214,11 @@ impl World for EnemyWorld<'_> {
         &mut self,
         site: Site,
         source: u32,
-        resource: u64,
+        _resource: u64,
         targets: &[u32],
     ) -> bool {
         site.entity == self.binding.body
             && source == self.binding.body
-            && (site.graph, site.node) == (0x0c89, Some(49))
-            && resource == 0x0120_0000_0000_0015
             && targets
                 .iter()
                 .all(|target| self.known_position(*target).is_some())
@@ -230,6 +228,8 @@ impl World for EnemyWorld<'_> {
             Some(-1)
         } else if entity == self.binding.body {
             i8::try_from(self.binding.team).ok()
+        } else if let Some(team) = self.binding.spatial_frame.as_deref().and_then(|frame|frame.entity_team(entity)) {
+            i8::try_from(team).ok()
         } else {
             self.binding
                 .roster
@@ -239,6 +239,49 @@ impl World for EnemyWorld<'_> {
                 .and_then(|target| i8::try_from(target.team).ok())
         }
     }
+    fn entities_hostile(
+        &self, site: Site, source: u32, target: u32, _option: bool,
+    ) -> Option<bool> {
+        if site.entity != self.binding.body { return None; }
+        if !crate::script_expr::valid_entity(source)
+            || !crate::script_expr::valid_entity(target) || source == target {
+            return Some(false);
+        }
+        let frame = self.binding.spatial_frame.as_deref();
+        if self.binding.retired_entities.contains(&source)
+            || self.binding.retired_entities.contains(&target)
+            || frame.is_some_and(|frame| [source, target].into_iter()
+                .any(|entity| frame.is_retired(entity) || frame.dead_position(entity).is_some())) {
+            return Some(false);
+        }
+        let team_of = |entity| -> Option<Option<u8>> {
+            if let Some(frame) = frame.filter(|frame| frame.actor_alive(entity)) {
+                return Some(frame.entity_team(entity));
+            }
+            if entity == self.binding.body {
+                return Some(Some(self.binding.team));
+            }
+            self.binding.roster.as_deref()?.iter()
+                .find(|actor| actor.entity == entity && actor.alive)
+                .map(|actor| Some(actor.team))
+        };
+        let (source, target) = (team_of(source)?, team_of(target)?);
+        Some(source.is_none() || target.is_none() || source != target)
+    }
+
+    fn entities_friendly(
+        &self, site: Site, source: u32, target: u32, option: bool,
+    ) -> Option<bool> {
+        if site.entity != self.binding.body || self.vitals.death().is_some() || option { return None; }
+        let known_actor = |entity| entity == self.binding.body
+            || self.binding.spatial_frame.as_deref().is_some_and(|frame|
+                frame.actor_alive(entity) && frame.candidates().iter().any(|actor| actor.entity == entity))
+            || self.binding.roster.as_deref().is_some_and(|roster|
+                roster.iter().any(|actor| actor.entity == entity && actor.alive));
+        if !known_actor(source) || !known_actor(target) { return None; }
+        self.entities_hostile(site, source, target, false).map(|hostile| !hostile)
+    }
+
     fn team_members(&self, team: u8) -> Option<u32> {
         is_junkenstein_mode(self.binding.mode).then(|| {
             if team == 0 {
@@ -472,7 +515,7 @@ impl World for EnemyWorld<'_> {
                 .push(parameters.clone());
             return true;
         }
-        if message == junkenstein_messages::FLASHBANG_HIT
+        if message == crate::pve_encounter::messages::FLASHBANG_HIT
             && site.entity == self.binding.body
             && is_junkenstein_mode(self.binding.mode)
             && self.control_records.defenders.contains(&target)
@@ -740,7 +783,8 @@ impl World for EnemyWorld<'_> {
         guid: u64,
     ) -> Option<Option<crate::script_voice::Stimulus>> {
         self.voice_context(site)?;
-        let kind = junkenstein_voice::boss_speech(self.binding.hero, self.binding.skin, guid)?;
+        let kind =
+            crate::pve_encounter::voice::boss_speech(self.binding.hero, self.binding.skin, guid)?;
         Some(Some(crate::script_voice::Stimulus {
             guid,
             playable: true,
@@ -749,18 +793,25 @@ impl World for EnemyWorld<'_> {
     }
     fn voice_allow(&mut self, site: Site, stimulus: crate::script_voice::Stimulus) -> Option<bool> {
         self.voice_context(site)?;
-        let kind =
-            junkenstein_voice::boss_speech(self.binding.hero, self.binding.skin, stimulus.guid)?;
-        junkenstein_voice::speech_allowed(
+        let kind = crate::pve_encounter::voice::boss_speech(
+            self.binding.hero,
+            self.binding.skin,
+            stimulus.guid,
+        )?;
+        crate::pve_encounter::voice::speech_allowed(
             kind,
             self.binding.mode_voice_set,
-            junkenstein_voice::body_voice_set(self.binding.hero, self.binding.skin),
+            crate::pve_encounter::voice::body_voice_set(self.binding.hero, self.binding.skin),
         )
     }
     fn voice_actor_required(&self, _site: Site, stimulus: crate::script_voice::Stimulus) -> bool {
         matches!(
-            junkenstein_voice::boss_speech(self.binding.hero, self.binding.skin, stimulus.guid),
-            Some(junkenstein_voice::BossSpeech::Defeat(_))
+            crate::pve_encounter::voice::boss_speech(
+                self.binding.hero,
+                self.binding.skin,
+                stimulus.guid
+            ),
+            Some(crate::pve_encounter::voice::BossSpeech::Defeat(_))
         )
     }
     fn voice_submit(
@@ -770,13 +821,15 @@ impl World for EnemyWorld<'_> {
         targets: &[u32],
         actor: Option<&Value>,
     ) -> Result<Option<u32>, &'static str> {
-        use junkenstein_voice::BossSpeech;
+        use crate::pve_encounter::voice::BossSpeech;
         if self.voice_context(site).is_none() {
             return Ok(None);
         }
-        let Some(kind) =
-            junkenstein_voice::boss_speech(self.binding.hero, self.binding.skin, stimulus.guid)
-        else {
+        let Some(kind) = crate::pve_encounter::voice::boss_speech(
+            self.binding.hero,
+            self.binding.skin,
+            stimulus.guid,
+        ) else {
             return Ok(None);
         };
         let hero = if matches!(kind, BossSpeech::Defeat(_)) {
@@ -802,12 +855,21 @@ impl World for EnemyWorld<'_> {
             None
         };
         let draw = if kind.needs_draw() {
-            junkenstein_voice::voice_draw(site.entity, &mut self.control_records.voice_variation)
+            crate::pve_encounter::voice::voice_draw(
+                site.entity,
+                &mut self.control_records.voice_variation,
+            )
         } else {
             0.0
         };
-        let (handle, request) =
-            junkenstein_voice::speech_submission(site, kind, stimulus.guid, hero, targets, draw)?;
+        let (handle, request) = crate::pve_encounter::voice::speech_submission(
+            site,
+            kind,
+            stimulus.guid,
+            hero,
+            targets,
+            draw,
+        )?;
         if let Some(request) = request {
             if self.control_records.voice_requests.len() >= MAX_INIT_WORK {
                 return Ok(None);
@@ -818,14 +880,14 @@ impl World for EnemyWorld<'_> {
     }
     fn voice_duration(&mut self, site: Site, handle: u32, guid: u64, mode: bool) -> Option<f64> {
         self.voice_context(site)?;
-        junkenstein_voice::boss_duration(handle, guid, mode)
+        crate::pve_encounter::voice::boss_duration(handle, guid, mode)
     }
     fn voice_part(&mut self, site: Site, _number: u16) -> Option<f64> {
         self.voice_context(site).map(|_| 0.0)
     }
 
     fn boss_intro_cue(&self, node: &crate::script_graph::Node) -> Option<IntroCue> {
-        junkenstein_voice::intro_cue(node)
+        crate::pve_encounter::voice::intro_cue(node)
     }
 
     fn play_boss_intro_voice(&mut self, site: Site, cue: IntroCue) -> Option<u64> {
@@ -837,8 +899,9 @@ impl World for EnemyWorld<'_> {
         {
             return None;
         }
-        let lines = junkenstein_voice::intro_lines(cue, self.binding.hero, self.binding.skin);
-        let Some((line, duration_ms)) = junkenstein_voice::select_line(
+        let lines =
+            crate::pve_encounter::voice::intro_lines(cue, self.binding.hero, self.binding.skin);
+        let Some((line, duration_ms)) = crate::pve_encounter::voice::select_line(
             lines,
             site.entity,
             &mut self.control_records.voice_variation,
@@ -1009,11 +1072,10 @@ impl World for EnemyWorld<'_> {
             return self
                 .binding
                 .roster
-                .as_ref()?
-                .iter()
-                .find(|target| target.entity == entity)?
-                .script_state
-                .read(id);
+                .as_deref()
+                .and_then(|roster| roster.iter().find(|target| target.entity == entity))
+                .and_then(|target| target.script_state.read(id))
+                .or_else(|| self.binding.spatial_frame.as_deref()?.actor_variable(entity, id));
         };
         Some(variables.get(&id).cloned().unwrap_or(Value::Null))
     }
@@ -1029,6 +1091,53 @@ impl World for EnemyWorld<'_> {
         })
     }
 
+    fn queue_modify_health_with_meta(
+        &mut self,
+        site: Site,
+        target: u32,
+        delta: f64,
+        impulse: Option<[f64; 3]>,
+        loadout: Option<u64>,
+        tags: crate::script_init::HitTags,
+    ) -> bool {
+        if !tags.restricts_damage_to_shields() || delta >= 0.0 {
+            return self.queue_modify_health(site, target, delta, impulse);
+        }
+        if site.entity != self.binding.body || !delta.is_finite() {
+            return false;
+        }
+        self.binding.spatial_frame.as_deref().is_some_and(|frame| {
+            if impulse.is_none() && loadout.is_none() {
+                return self.control_records.script_requests.queue_health_with_tags(frame, target, delta, tags);
+            }
+            self.control_records.script_requests.queue_contact_damage_with_meta(
+                frame, self.binding.frame,
+                -delta, loadout, tags, &[(target, impulse)],
+            )
+        })
+    }
+
+    fn queue_modify_health_from(
+        &mut self,
+        site: Site,
+        instigator: Option<u32>,
+        target: u32,
+        delta: f64,
+        impulse: Option<[f64; 3]>,
+        loadout: Option<u64>,
+        tags: crate::script_init::HitTags,
+    ) -> bool {
+        let Some(instigator) = instigator.filter(|&source| source != site.entity) else {
+            return self.queue_modify_health_with_meta(site, target, delta, impulse, loadout, tags);
+        };
+        site.entity == self.binding.body
+            && self.binding.spatial_frame.as_deref().is_some_and(|frame| {
+                self.control_records.script_requests.queue_modify_health_from(
+                    frame, instigator, self.binding.frame, target, delta, impulse, loadout, tags,
+                )
+            })
+    }
+
     fn queue_health_changes(&mut self, site: Site, changes: &[(u32, f64)]) -> bool {
         if site.entity != self.binding.body {
             return false;
@@ -1042,6 +1151,38 @@ impl World for EnemyWorld<'_> {
 
     fn room_body_generation(&self, wire: u32) -> Option<u64> {
         self.binding.spatial_frame.as_deref()?.body_generation(wire)
+    }
+
+    fn persistent_message_policy(&self, site: Site) -> Option<crate::script_init::PersistentMessagePolicy> {
+        (site.entity == self.binding.body).then_some(crate::script_init::PersistentMessagePolicy::DEDICATED_SERVER)
+    }
+
+    fn persistent_message_identity(&self, entity: u32) -> Option<u64> {
+        let frame = self.binding.spatial_frame.as_deref()?;
+        (!frame.is_retired(entity)).then(|| frame.body_generation(entity)).flatten()
+    }
+
+    fn publish_persistent_message(
+        &mut self, site: Site, sender: crate::script_init::PersistentMessageSender,
+    ) -> bool {
+        (site.entity == self.binding.body) && sender.token.site == site
+            && self.binding.spatial_frame.as_deref().is_some_and(|frame|
+                self.control_records.script_requests.publish_persistent_message(frame, sender))
+    }
+
+    fn clear_persistent_message(
+        &mut self, site: Site, token: crate::script_init::PersistentMessageToken,
+    ) -> bool {
+        (site.entity == self.binding.body) && token.site == site
+            && self.binding.spatial_frame.as_deref().is_some_and(|frame|
+                self.control_records.script_requests.clear_persistent_message(frame, token))
+    }
+
+    fn persistent_message_candidates(
+        &self, site: Site, topic: u32, flags: u32,
+    ) -> Option<Vec<crate::script_init::PersistentMessageSender>> {
+        (site.entity == self.binding.body).then(|| self.binding.spatial_frame.as_deref()
+            .map(|frame| frame.message_state_candidates(site, topic, flags)).unwrap_or_default())
     }
 
     fn queue_room_message(&mut self, site: Site, target: u32, message: RoomMessage) -> bool {
@@ -1173,6 +1314,55 @@ impl World for EnemyWorld<'_> {
         self.forward(entity)
     }
 
+    fn body_hardpoint_fallback_position(&self, entity: u32, hardpoint: u64) -> Option<[f64; 3]> {
+        if entity != self.binding.body {
+            return self.binding.spatial_frame.as_deref()?
+                .actor_hardpoint_fallback_position(self.graphs, entity, hardpoint);
+        }
+        if self.vitals.death().is_some() || self.binding.retired_entities.contains(&entity) {
+            return None;
+        }
+        crate::game_combat::hardpoint_position_fallback(
+            self.graphs, self.binding.pair.body, hardpoint, self.binding.pose.position)
+    }
+
+    fn body_bone_point(&mut self, entity: u32, bone: u64, local: [f64; 3]) -> Option<[f64; 3]> {
+        if entity == self.binding.body {
+            if self.vitals.death().is_some() {
+                return None;
+            }
+            let point = if bone == 0 {
+                local
+            } else {
+                self.graphs.bone_reference_point(
+                    self.binding.pair.body,
+                    self.binding.skin.unwrap_or(0),
+                    bone,
+                    local,
+                )?
+            };
+            let pose = &self.binding.pose;
+            return crate::script_expr::body_space_point(
+                pose.position,
+                Some(direction_for_angles(pose.yaw, 0)),
+                point,
+            );
+        }
+        if let Some(frame) = self.binding.spatial_frame.as_ref() {
+            if frame.is_retired(entity) {
+                return None;
+            }
+            if frame.actor_alive(entity) {
+                return frame.actor_bone_point(self.graphs, entity, bone, local);
+            }
+        }
+        if bone != 0 || self.binding.retired_entities.contains(&entity) {
+            return None;
+        }
+        let origin = self.authored_position(entity)?;
+        crate::script_expr::body_space_point(origin, self.authored_forward(entity), local)
+    }
+
     fn body_eye_position(&self, entity: u32) -> Option<[f64; 3]> {
         self.binding
             .spatial_frame
@@ -1276,6 +1466,17 @@ impl World for EnemyWorld<'_> {
             .add_temporary_shield(identifier, amount, stacked)
     }
 
+    fn add_temporary_armour(&mut self, site: Site, identifier: u64, amount: f64) -> Option<u32> {
+        if site.entity != self.binding.body {
+            return None;
+        }
+        self.vitals.add_temporary_armour(identifier, amount)
+    }
+
+    fn temporary_armour_current(&self, site: Site, identifier: u64) -> Option<f64> {
+        (site.entity == self.binding.body).then(|| self.vitals.named_pool_current(PoolKind::Armour, identifier))
+    }
+
     fn temporary_shield_current(&self, site: Site, identifier: u64) -> Option<f64> {
         (site.entity == self.binding.body).then(|| self.vitals.temporary_shield_current(identifier))
     }
@@ -1283,6 +1484,14 @@ impl World for EnemyWorld<'_> {
     fn drain_temporary_shield(&mut self, site: Site, identifier: u64, amount: f64) -> Option<f64> {
         (site.entity == self.binding.body)
             .then(|| self.vitals.drain_temporary_shield(identifier, amount))
+    }
+
+    fn add_timed_health_pool(&mut self, site: Site, kind: PoolKind, maximum: f64, current: f64) -> Option<u32> {
+        (site.entity == self.binding.body).then(|| self.vitals.add_timed_pool(kind, maximum, current)).flatten()
+    }
+
+    fn drain_health_pool(&mut self, site: Site, pool: u32, amount: f64) -> Option<f64> {
+        (site.entity == self.binding.body).then(|| self.vitals.drain_pool(pool, amount)).flatten()
     }
 
     fn health_pool_current(&self, site: Site, pool: u32) -> Option<f64> {
@@ -1315,6 +1524,10 @@ impl World for EnemyWorld<'_> {
             return None;
         }
         if entity == self.binding.body {
+            let local = self.target_tag_effects.presence(tag);
+            let presence = self.binding.spatial_frame.as_deref()
+                .map_or(local, |frame| frame.target_tag_override(entity, tag, local));
+            if let Some(present) = presence { return Some(present); }
             return body_has_target_tag(self.graphs, self.binding, self.target_tag_effects, tag);
         }
         if entity != self.binding.controller {
@@ -1335,9 +1548,12 @@ impl World for EnemyWorld<'_> {
         Some(tags.contains(&tag))
     }
     fn set_target_tag_effect(&mut self, site: Site, effect: TargetTagEffect, active: bool) -> bool {
-        site.entity == self.binding.body
-            && effect.entity == self.binding.body
-            && self.target_tag_effects.apply(effect, active)
+        if site.entity != self.binding.body { return false; }
+        if effect.entity != self.binding.body {
+            return !active || self.binding.spatial_frame.as_deref()
+                .and_then(|frame| frame.body_generation(effect.entity)).is_some();
+        }
+        self.target_tag_effects.apply(effect, active)
     }
     fn body_on_fire(&mut self, site: Site, entity: u32) -> Option<OnFire> {
         // The scene controller is linked, but has no GMP player stats.
@@ -1368,8 +1584,27 @@ impl World for EnemyWorld<'_> {
         self.graphs.enemy_body(definition)?.component92_present
     }
 
+    fn creation_primary_possessor(&mut self,site:Site,entity:u32)->Option<u32> {
+        if site.entity!=self.binding.body {return None;}
+        if entity==0 {return Some(0);}
+        if entity==self.binding.body || entity==self.binding.controller {
+            return Some(self.binding.controller);
+        }
+        self.binding.spatial_frame.as_deref()?.primary_possessor(entity)
+    }
+
     fn related_entity(&mut self, site: Site, relation: EntityRelation, entity: u32) -> Option<u32> {
         match relation {
+            EntityRelation::Participant => {
+                if let Some(frame)=self.binding.spatial_frame.as_deref() {
+                    if let Some(value)=frame.actor_participant(entity) {return Some(value);}
+                }
+                (entity==self.binding.body || entity==self.binding.controller
+                    || self.binding.retired_entities.contains(&entity)).then_some(0)
+            },
+
+            EntityRelation::ScriptReferenceEntity if entity == site.entity && site.entity == self.binding.body => Some(entity),
+            EntityRelation::CreatorBody => self.binding.spatial_frame.as_deref()?.actor_creator(entity),
             EntityRelation::OwningController
             | EntityRelation::CurrentPossessor
             | EntityRelation::AiControlEntity
@@ -1377,11 +1612,17 @@ impl World for EnemyWorld<'_> {
             {
                 Some(self.binding.controller)
             }
+            EntityRelation::CurrentPossessor => {
+                self.binding.spatial_frame.as_deref()?.actor_controller(entity)
+            }
             EntityRelation::AiControlEntity if entity == self.binding.controller => {
                 Some(self.binding.controller)
             }
             EntityRelation::PossessedBody if entity == self.binding.controller => {
                 Some(self.binding.body)
+            }
+            EntityRelation::PossessedBody => {
+                self.binding.spatial_frame.as_deref()?.controller_body(entity)
             }
             EntityRelation::AiControlEntity if site.graph == 0x0079 => self
                 .control_records
@@ -1415,26 +1656,19 @@ impl World for EnemyWorld<'_> {
         filter: &Json,
     ) -> Option<crate::script_expr::SceneFilterPolicy> {
         use crate::script_expr::{FilterPredicate, FilterRelation, SceneFilterPolicy};
-        if site.entity != self.binding.body || !is_junkenstein_mode(self.binding.mode) {
+        if site.entity != self.binding.body {
             return None;
         }
-        let hostile = matches!(site.graph, 0x05ac | 0x01a3 | 0x157c)
-            && filter["m_66747E7D"] == 2
-            && filter
-                .get("m_89831602")
-                .is_none_or(|value| value.is_null() || value.as_u64() == Some(0));
-        let friendly = matches!(site.graph, 0x006b | 0x0071)
-            && filter["m_66747E7D"] == 1
-            && filter["m_89831602"] == 4;
+        let team_mode = filter.get("m_66747E7D").and_then(Json::as_u64).unwrap_or(0);
+        let hostile_flag = filter.get("m_89831602").and_then(Json::as_u64).unwrap_or(0);
+        let hostile = team_mode == 2 && (hostile_flag == 0 || hostile_flag == 1);
+        let friendly = team_mode == 1 && matches!(hostile_flag, 0 | 4);
         if !hostile && !friendly {
             return None;
         }
         let predicate = filter
             .get("m_condition")
             .is_some_and(|value| !value.is_null());
-        if hostile && predicate && site.graph != 0x01a3 {
-            return None;
-        }
         for key in ["m_9C7BD8B8", "m_B486603E", "m_8B2A4DF3"] {
             if filter.get(key).is_some_and(|value| {
                 !value.is_null() && crate::script_expr::target_tag_config(value).is_none()
@@ -1465,7 +1699,7 @@ impl World for EnemyWorld<'_> {
                     | if self.vitals.death().is_some() {
                         0x10
                     } else {
-                        0
+                        crate::game_combat::DAMAGEABLE_BODY_MASK
                     },
             );
         }
@@ -1477,15 +1711,6 @@ impl World for EnemyWorld<'_> {
             .filter_flags
     }
     fn native_uses_initial(&self, site: Site, config: &Json) -> bool {
-        if site.entity == self.binding.body
-            && self.binding.hero == SHOCK_TIRE
-            && is_junkenstein_mode(self.binding.mode)
-            && native_shape(config, "STU_0340A42A", Some("m_entity"))
-            && native_shape(&config["m_entity"], "STU_B5A0CAF0", None)
-        {
-            // The autonomous tire has no owning scene participant.
-            return true;
-        }
         site.entity == self.binding.controller
             && site.graph == 0x0c83
             && is_junkenstein_mode(self.binding.mode)
@@ -1527,17 +1752,15 @@ impl World for EnemyWorld<'_> {
     }
 
     fn native(&mut self, site: Site, config: &Json) -> Option<Value> {
-        if self.binding.hero == SUMMONER
-            && (site.entity, site.graph, site.node) == (self.binding.body, 0x157c, Some(48))
+        if site.entity == self.binding.body
             && crate::script_expr::native_fields(config, &["m_entity", "m_filter"])
             && config["$"] == "STU_AC829876"
-            && config["m_filter"]["m_84065FD1"] == 64
-            && crate::script_expr::dynamic(&config["m_entity"])
-                .ok()
-                .flatten()
-                .is_some_and(|target| target.id == 536)
+            && config["m_filter"]
+                .get("m_84065FD1")
+                .and_then(Json::as_u64)
+                .is_some_and(|mask| mask & 0x40 != 0)
         {
-            // The beam can only acquire defenders, which have no world-object mask bit 0x40.
+            // World-object mask bit 0x40 is absent on living actor bodies.
             return Some(Value::Bool(false));
         }
         if (site.entity, site.graph, site.node) == (self.binding.body, 0x0079, Some(0))
@@ -1665,16 +1888,16 @@ impl World for EnemyWorld<'_> {
             if matches!(
                 (site.graph, site.node),
                 (0x01ca, Some(126)) | (0x00cb | 0x14b1, _)
-            ) && junkenstein_messages::sighting_selector(config)
+            ) && crate::pve_encounter::messages::sighting_selector(config)
             {
-                return Some(junkenstein_messages::recipients(
+                return Some(crate::pve_encounter::messages::recipients(
                     &self.control_records.defenders,
                 ));
             }
             if matches!(
                 (site.graph, site.node),
                 (0x01ca, Some(127)) | (0x00cb | 0x14b1, _)
-            ) && junkenstein_messages::self_team_query(config)
+            ) && crate::pve_encounter::messages::self_team_query(config)
             {
                 return Some(Value::Integer(i64::from(self.binding.team)));
             }

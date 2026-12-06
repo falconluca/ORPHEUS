@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "evidence": "synthetic-rust",
+  "initial_health": 700.0,
+  "damage": 490.0,
+  "expected_health": 210.0,
+  "contract": "Host health-bearing scene entities publish initial current and maximum health before starting authored visual scripts; damage updates the current-health input before model thresholds run. Maximum remains unchanged."
+}

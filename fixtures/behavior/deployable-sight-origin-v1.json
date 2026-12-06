@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "case_id": "ordinary-actor-sight-origin.v1",
+  "target_build": 104319,
+  "scope": "Synthetic adapter contract: a published ordinary entity without a combat capsule queries actors using independent authored shape and LOS origins. No hero/graph gate.",
+  "cases": [
+    {
+      "name": "occluded shape origin with clear offset sight",
+      "shape": [
+        0,
+        1,
+        0
+      ],
+      "sight": [
+        4,
+        1,
+        0
+      ],
+      "angle": 80,
+      "yaw": 0,
+      "pitch": 0,
+      "target": true
+    },
+    {
+      "name": "blocked authored sight origin",
+      "shape": [
+        0,
+        1,
+        0
+      ],
+      "sight": [
+        0,
+        1,
+        0
+      ],
+      "angle": 80,
+      "yaw": 0,
+      "pitch": 0,
+      "target": false
+    },
+    {
+      "name": "authored rotation turns cone away",
+      "shape": [
+        0,
+        1,
+        0
+      ],
+      "sight": [
+        4,
+        1,
+        0
+      ],
+      "angle": 5,
+      "yaw": 90,
+      "pitch": 0,
+      "target": false
+    }
+  ],
+  "geometry": {
+    "wall_plane_z": 2,
+    "wall_x": [
+      -1,
+      1
+    ],
+    "wall_y": [
+      -3,
+      3
+    ],
+    "double_sided": true
+  },
+  "expected_source": {
+    "published": true,
+    "combat_candidate": false,
+    "team_captured_by_host": true
+  }
+}

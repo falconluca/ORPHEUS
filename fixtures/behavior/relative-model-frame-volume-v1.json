@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "case_id": "relative-model-frame-volume-v1",
+  "target_build": 104319,
+  "contract": [
+    "An authored model-relative control retains its reference entity, BoneGUID low32, local position and identity local orientation on the native movement wire.",
+    "Authoritative physics remains in world space while the original client composes presentation through the current animated parent bone.",
+    "A synthetic body capsule remains inside follower bounds across translated and rotated live bone matrices; physical-root proximity alone is insufficient.",
+    "A world-space movement record keeps its existing no-parent semantics.",
+    "Native parent serialization uses the authored BoneGUID low32, not a skeleton array index."
+  ],
+  "parent_entity": 2684354817,
+  "bone": 1,
+  "local_position": [
+    0,
+    0,
+    0
+  ],
+  "model_bounds": {
+    "min": [
+      -0.6,
+      -0.2,
+      -0.6
+    ],
+    "max": [
+      0.6,
+      2.2,
+      0.6
+    ]
+  },
+  "body_capsule_local": {
+    "bottom": [
+      0,
+      0.35,
+      0
+    ],
+    "top": [
+      0,
+      1.45,
+      0
+    ],
+    "radius": 0.35
+  },
+  "physical_root": [
+    10,
+    0,
+    20
+  ],
+  "reference_frame": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    10,
+    0,
+    20,
+    1
+  ],
+  "live_frames": [
+    [
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      11,
+      0,
+      20,
+      1
+    ],
+    [
+      0,
+      0,
+      -1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      10,
+      0,
+      19,
+      1
+    ]
+  ],
+  "negative_controls": [
+    "baked reference world position loses the animated bone",
+    "world position plus a parent applies the frame twice",
+    "transposed affine frame",
+    "wrong named bone selects a different frame"
+  ],
+  "acceptance": "Headless native frame and synthetic volume contract; original-client rendering and audio acceptance remains manual.",
+  "provenance": {
+    "contract": "104319 C48906/C66A30/C5FAFE/C61FD0, exact RVAs in private native-relative-model-frame.evidence.json",
+    "inputs": "synthetic matrices, model bounds and capsule; no retail asset bytes",
+    "coordinate_system": "Y up, column-major affine matrices, column vectors; model-local position and rotation composed once through current reference bone"
+  },
+  "wrong_bone_frame": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    10,
+    3,
+    20,
+    1
+  ]
+}

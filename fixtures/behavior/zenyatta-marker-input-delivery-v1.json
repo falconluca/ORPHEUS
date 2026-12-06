@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "case_id": "zenyatta.marker-input-delivery.prepared.v1",
+  "target_build": 104319,
+  "evidence": "synthetic-inputs-with-prepared104319-graphs",
+  "scenario": "Keep the selected body while transferring Harmony and Discord, firing a five-orb charged volley and dropping its first create. Decode remote entity variables from delivered wire frames, evaluate the authored marker gates with acknowledged owner inputs, and retain native client hover ownership.",
+  "settled_sample_frames": [
+    70,
+    120,
+    200,
+    280,
+    380,
+    620,
+    710
+  ],
+  "gates": {
+    "harmony": [
+      79,
+      23
+    ],
+    "discord": [
+      80,
+      7
+    ],
+    "entity_variables": [
+      33,
+      842
+    ],
+    "instance_variables": [
+      9570,
+      61
+    ]
+  },
+  "foreign_filter_variables": {
+    "harmony": [
+      4437,
+      11264
+    ],
+    "discord": [
+      4152,
+      11264,
+      7982
+    ]
+  },
+  "acceptance": "Headless delivery, possession, gate-input and target-variable evidence. Native HUD rendering, stealth and geometry remain original-client observations."
+}

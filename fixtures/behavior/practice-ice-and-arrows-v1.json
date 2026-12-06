@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "build": 104319,
+  "cryo": {
+    "shell": 2315,
+    "healing": 200,
+    "seconds": 4,
+    "pose_contract": {
+      "approach_frames": [
+        285,
+        310
+      ],
+      "maximum_origin_error_metres": 0.03,
+      "embedded_mover_on_packet_clock": true,
+      "minimum_received_pose_samples": 6,
+      "rendered_model_acceptance": "manual; this fixture verifies model-root/mover alignment"
+    }
+  },
+  "wall": {
+    "pillar": 2354,
+    "pillars": 5,
+    "preview_frames": 50,
+    "rise_animation_delivered_per_pillar": true,
+    "rise_end_parameter": 6292,
+    "rise_end_value": 1.0,
+    "pose_retained_after_frame": 180,
+    "pose_retained_until_entity_retirement": true
+  },
+  "sonic": {
+    "duration": 6,
+    "radius": 9
+  },
+  "dragon": {
+    "transition_distance": 10,
+    "speed": 12,
+    "radius": 4
+  },
+  "client_acceptance": "pending"
+}

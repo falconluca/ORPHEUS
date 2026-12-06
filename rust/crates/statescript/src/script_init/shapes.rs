@@ -17,6 +17,49 @@ use super::{
     types::Snapshot,
 };
 
+/// Find the equipped voice slot in the pulse's authored client fallback.
+pub(super) fn equipped_voice_pulse_slot<'a>(graph: &'a Graph, pulse: &Node) -> Option<&'a Json> {
+    let single_link = |node: &Node, path| {
+        let mut links = node.links(path);
+        let (position, "m_inPlug") = links.next()? else {
+            return None;
+        };
+        let target = graph.node(position?)?;
+        (links.next().is_none() && target.client_only).then_some(target)
+    };
+    let filter = single_link(pulse, "m_B6A27F9A")?;
+    let condition = filter.field("m_condition")?;
+    if filter.class != "STU_3387AB5D"
+        || !script_expr::native_shape(condition, "STU_7F6B4BDE", Some("m_entity"))
+        || !script_expr::native_shape(field(condition, "m_entity"), "STU_B5A0CAF0", None)
+    {
+        return None;
+    }
+    let assignment = single_link(filter, "m_falsePlug")?;
+    let effect = assignment.field("m_value")?;
+    let own_controller = |target| {
+        script_expr::native_shape(target, "STU_F7262B36", Some("m_801B298F"))
+            && script_expr::native_shape(field(target, "m_801B298F"), "STU_B5A0CAF0", None)
+    };
+    if assignment.class != "STUStatescriptActionSetVar"
+        || !script_expr::native_fields(effect, &["m_hero", "m_target", "m_slot", "m_resourceKey"])
+        || field(effect, "$").as_str() != Some("STU_2977339D")
+        || !field(effect, "m_resourceKey").is_null()
+        || !own_controller(field(effect, "m_target"))
+    {
+        return None;
+    }
+    let hero = field(effect, "m_hero");
+    if !script_expr::native_fields(hero, &["m_entity", "m_resourceKey"])
+        || field(hero, "$").as_str() != Some("STU_93DCDDFD")
+        || !field(hero, "m_resourceKey").is_null()
+        || !own_controller(field(hero, "m_entity"))
+    {
+        return None;
+    }
+    effect.get("m_slot")
+}
+
 pub(super) fn participant_filter(node: &Node) -> Option<&Json> {
     let filter = field(&node.fields, "m_filter");
     (filter.get("$").and_then(Json::as_str) == Some("STUConfigVarFilter")
@@ -83,18 +126,21 @@ pub(super) fn registered_state(graph: &Graph, node: &Node) -> Option<RegisteredS
                 .is_some_and(|linked| linked.pos == node.pos)
     };
     let has_local_state_slot = || node.remote == -1 && has_raw_state_slot();
+    let has_remote_state_slot = || {
+        has_raw_state_slot()
+            && usize::try_from(node.remote)
+                .ok()
+                .and_then(|slot| graph.remote_node(slot))
+                .is_some_and(|linked| linked.pos == node.pos)
+    };
     // The static form has only the protected-entity rule. A phase-model rule
     // or any other configured field needs its own verified consumer.
     let suppresses_model = node.class == "STU_33A46033"
-        && has_raw_state_slot()
-        && usize::try_from(node.remote)
-            .ok()
-            .and_then(|slot| graph.remote_node(slot))
-            .is_some_and(|linked| linked.pos == node.pos)
+        && has_remote_state_slot()
         && flag("m_7E42F868", true)
         && registered_state_fields(node, "m_7E42F868");
     let class = match node.class.as_str() {
-        "STU_9935FBC8" if placement == (0x224e, 34) && captured_aim_lock_shape(node) => {
+        "STU_9935FBC8" if has_remote_state_slot() && captured_aim_lock_shape(node) => {
             RegisteredClass::CinematicAim
         }
         "STU_9935FBC8"
@@ -111,6 +157,9 @@ pub(super) fn registered_state(graph: &Graph, node: &Node) -> Option<RegisteredS
         {
             RegisteredClass::State9028E035
         }
+        // CBAD60/CBADC0 use the shared linked-state registry. The client
+        // resolves its authored blend tree and level from the active chain.
+        "STU_A875CA49" if has_remote_state_slot() => RegisteredClass::AnimationBlendTree,
         "STU_43994F1B" | "STU_93B8758C" if has_local_state_slot() => {
             resource_free_linked_class(node)?
         }
@@ -179,12 +228,10 @@ pub(super) fn captured_aim_lock_shape(node: &Node) -> bool {
     let fields = &node.fields;
     field(fields, "m_93CDFD2F").as_u64() == Some(1)
         && field(fields, "m_4BE66EFF").is_null()
-        && [("m_A53161C8", 501), ("m_AB37A892", 502)]
-            .iter()
-            .all(|(name, id)| {
-                matches!(script_expr::dynamic(field(fields,name)), Ok(Some(variable))
-                if variable.scope == Scope::Instance && variable.id == *id)
-            })
+        && ["m_A53161C8", "m_AB37A892"].iter().all(|name| {
+            matches!(script_expr::dynamic(field(fields,name)), Ok(Some(variable))
+                if variable.scope == Scope::Instance)
+        })
         && ["m_C33684DE", "m_8FA7FF85", "m_D6119DFB", "m_83221709"]
             .iter()
             .all(|name| {
@@ -309,6 +356,11 @@ pub(super) fn is_named_shield_decay(node: &Node, state: u16) -> bool {
     let effect = field(fields, "m_modifyHealth");
     let interval = field(fields, "m_95F1FB0B");
     let tags = field(effect, "m_148F3152");
+    let name = field(fields, "m_7BE02F89");
+    let handle = field(fields, "m_C744A524");
+    let selected_pool = (script_expr::named_shield_identifier(name).is_some() && handle.is_null())
+        || (name.is_null()
+            && matches!(script_expr::lvalue(handle), Ok(Some(Variable { scope: Scope::Instance, .. }))));
     let flag = |value: &Json, expected| {
         script_expr::native_shape(value, "STUConfigVarBool", Some("m_value"))
             && (field(value, "m_value").as_bool() == Some(expected)
@@ -324,7 +376,7 @@ pub(super) fn is_named_shield_decay(node: &Node, state: u16) -> bool {
         && field(fields, "m_8B707686").as_u64() == Some(1)
         && script_expr::native_shape(interval, "STUConfigVarInt", Some("m_value"))
         && field(interval, "m_value").as_u64() == Some(1)
-        && script_expr::named_shield_identifier(field(fields, "m_7BE02F89")).is_some()
+        && selected_pool
         && is_self_target(node, "m_FA3ECC43")
         && field(effect, "$").as_str() == Some("STUStatescriptModifyHealth")
         && field(effect, "m_93CDFD2F").as_u64() == Some(1)
@@ -359,7 +411,7 @@ pub(super) fn is_named_shield_decay(node: &Node, state: u16) -> bool {
                 value.is_null()
                     || match name.as_str() {
                         "m_DD792FF0" | "m_7B2B3F5C" | "m_8B707686" | "m_95F1FB0B"
-                        | "m_7BE02F89" | "m_FA3ECC43" | "m_modifyHealth" | "m_2BBEEAB8"
+                        | "m_7BE02F89" | "m_C744A524" | "m_FA3ECC43" | "m_modifyHealth" | "m_2BBEEAB8"
                         | "m_beginPlug" | "m_F198FD3A" | "m_onBeginPlug" | "m_onEndPlug"
                         | "m_subgraphPlug" | "m_onFinishedPlug" | "m_onAbortPlug" => true,
                         "m_48BED081" | "m_79758CE9" | "m_FF9E82FA" => flag(value, false),
@@ -442,10 +494,10 @@ pub(super) fn is_self_shield_recharge(node: &Node, state: u16) -> bool {
         })
 }
 
-pub(super) fn is_self_stat_timer(node: &Node) -> bool {
+pub(super) fn is_stat_timer(node: &Node) -> bool {
     if node.remote != -1
         || !field(&node.fields, "m_stats").is_null()
-        || !is_self_target(node, "m_targets")
+        || !is_stat_target(field(&node.fields, "m_targets"))
     {
         return false;
     }
@@ -456,37 +508,49 @@ pub(super) fn is_self_stat_timer(node: &Node) -> bool {
         is_stat(stat) && stat_list.is_null()
     } else {
         node.is_networked()
-            && stat.is_null()
-            && matches!(stat_list.as_array().map(Vec::as_slice), Some([entry]) if is_stat(entry))
+            && ((is_stat(stat) && stat_list.is_null())
+                || (stat.is_null()
+                    && matches!(stat_list.as_array().map(Vec::as_slice), Some([entry]) if is_stat(entry))))
     }
+}
+
+fn is_stat_target(target: &Json) -> bool {
+    let variable_target = |target: &Json| {
+        native_dynamic_operand(target)
+            && field(target, "m_identifier")
+                .as_u64()
+                .is_some_and(|id| id != 0)
+    };
+    script_expr::native_shape(target, "STU_B5A0CAF0", None)
+        || variable_target(target)
+        || script_expr::native_entity_operand(target, "STU_0340A42A")
+            .is_some_and(|entity| {
+                script_expr::native_shape(entity, "STU_B5A0CAF0", None) || variable_target(entity)
+            })
 }
 
 pub(super) fn is_stat_action(node: &Node) -> bool {
     let fields = &node.fields;
-    let target = field(fields, "m_targets");
-    let has_variable_target = native_dynamic_operand(target)
-        && field(target, "m_identifier")
-            .as_u64()
-            .is_some_and(|id| id != 0);
     if !node.runs_on_server()
         || node.remote != -1
         || node.state.is_some()
         || node.is_state()
         || !node.is_action()
-        || !(is_self_target(node, "m_targets") || has_variable_target)
+        || !is_stat_target(field(fields, "m_targets"))
     {
         return false;
     }
     let stat = field(fields, "m_stat");
     let stats = field(fields, "m_stats");
     let is_stat = |value| asset_guid(value).is_some_and(|id| id >> 48 == 0x0860);
-    let stat_selection = if stat.is_null() {
-        stats
-            .as_array()
-            .is_some_and(|items| !items.is_empty() && items.iter().all(is_stat))
-    } else {
-        stats.is_null() && is_stat(stat)
-    };
+    let valid_list = stats
+        .as_array()
+        .is_some_and(|items| !items.is_empty() && items.iter().all(is_stat));
+    // A primary stat and additional stats may be authored together. The
+    // absence of a bound stats service leaves both sets of operands dormant.
+    let stat_selection = (stat.is_null() || is_stat(stat))
+        && (stats.is_null() || valid_list)
+        && (!stat.is_null() || valid_list);
     let amount = field(fields, "m_amount");
     let output = field(fields, "m_outPlug");
     let output_states = field(output, "m_FF3DAF1E");
@@ -520,6 +584,12 @@ pub(super) fn is_stat_action(node: &Node) -> bool {
                 "m_2BBEEAB8" | "m_A2287776" | "m_AED90719" => neutral_flag(value),
                 "m_ADEB6E05" => value.as_bool() == Some(true) || value.as_u64() == Some(1),
                 "m_amount" | "m_inPlug" | "m_outPlug" | "m_stat" | "m_stats" | "m_targets" => true,
+                "m_D32CB484" => {
+                    value.is_null()
+                        || value
+                            .as_array()
+                            .is_some_and(|items| items.iter().all(is_stat))
+                }
                 _ => value.is_null(),
             })
         })
@@ -622,7 +692,12 @@ pub(super) fn is_static_map_explosion(graph: &Graph, node: &Node, state: u16) ->
     let literal_number = |config| native_integer_operand(config) || explosion_float(config);
     let number = |config| literal_number(config) || native_expression_operand(config);
     visibility_matches
-        && field(fields, "m_86CE02DE").as_u64() == Some(1)
+        // The impulse flag is an authored byte (class default 1). Roadhog's
+        // extracted map explosions carry 1, the hook-attached variants carry
+        // 0, and both classes of node die on a host without dynamic map
+        // bodies exactly the same way, so the world probe — not the flag —
+        // decides the no-op. Accept either authored value.
+        && matches!(field(fields, "m_86CE02DE").as_u64(), Some(0) | Some(1))
         && field(fields, "m_A2287776").as_u64() == Some(0)
         && field(fields, "m_AED90719").as_u64() == Some(0)
         && ["m_17E9238F", "m_4A518273", "m_falloff"]
@@ -632,16 +707,19 @@ pub(super) fn is_static_map_explosion(graph: &Graph, node: &Node, state: u16) ->
             || owner
                 .as_object()
                 .is_some_and(|item| item.len() == 1 && field(owner, "item").as_u64().is_some()))
-        && empty_explosion_plug(field(fields, "m_F198FD3A"), "STU_1CCEA5F7")
-        && empty_explosion_plug(field(fields, "m_subgraphPlug"), "STU_904BFCEC")
+        && is_empty_optional_plug(field(fields, "m_F198FD3A"), "STU_1CCEA5F7")
+        && is_empty_optional_plug(field(fields, "m_subgraphPlug"), "STU_904BFCEC")
         && explosion_position(position)
         && (direction.is_null() || explosion_direction(direction))
         && number(field(fields, "m_radius"))
         && explosion_float(field(fields, "m_65438EEB"))
-        && native_integer_operand(field(fields, "m_66D29548"))
+        && (native_integer_operand(field(fields, "m_66D29548"))
+            || native_dynamic_operand(field(fields, "m_66D29548")))
         && {
             let strength = field(fields, "m_6EFD110C");
-            native_integer_operand(strength) || native_expression_operand(strength)
+            native_integer_operand(strength)
+                || explosion_float(strength)
+                || native_expression_operand(strength)
         }
         && number(scalar)
         && (extra_scalar.is_null() || literal_number(extra_scalar))
@@ -649,7 +727,7 @@ pub(super) fn is_static_map_explosion(graph: &Graph, node: &Node, state: u16) ->
         && explosion_sync_matches(graph, fields)
 }
 
-fn empty_explosion_plug(config: &Json, class: &str) -> bool {
+pub(super) fn is_empty_optional_plug(config: &Json, class: &str) -> bool {
     let data = field(config, "m_FF3DAF1E");
     config.is_null()
         || (field(config, "$").as_str() == Some(class)
@@ -677,6 +755,46 @@ fn explosion_sync_matches(graph: &Graph, fields: &Json) -> bool {
                         })
                 })
             }))
+}
+
+/// The hook pull's timed state shape: a server-run, non-networked state with
+/// base lifecycle only — the prepared codec marks the class VERIFIED with no
+/// bytes. Its authored operands are the duration float and an expression
+/// position (entity/bone/point); the event list and the finish and subgraph
+/// plugs are empty. Only the duration drives the server lifecycle; the
+/// position operand does not imply server movement.
+pub(super) fn timed_position_duration(node: &Node) -> Option<&Json> {
+    let fields = &node.fields;
+    let duration = field(fields, "m_710CF237");
+    (node.class == "STU_1F5ED928"
+        && node.is_state()
+        && node.runs_on_server()
+        && node.remote == -1
+        && field(fields, "m_priority").is_null()
+        && field(fields, "m_BF5B22B7").is_null()
+        && field(fields, "m_8BF03679").is_null()
+        && field(fields, "m_4F8F2F3F").is_null()
+        && field(fields, "m_stateGroup").is_null()
+        && field(fields, "m_transitionPlug").is_null()
+        && field(fields, "m_A2287776").as_u64() == Some(0)
+        && field(fields, "m_AED90719").as_u64() == Some(0)
+        && field(fields, "m_ADEB6E05").as_u64() == Some(0)
+        && explosion_float(duration)
+        && field(fields, "m_03AD31B9").get("$").and_then(Json::as_str) == Some("STU_919FD47C")
+        && field(fields, "m_03AD31B9")
+            .get("m_expression")
+            .is_some_and(Json::is_object)
+        && field(fields, "m_03AD31B9")
+            .get("m_configVars")
+            .is_some_and(Json::is_array)
+        && field(fields, "m_F198FD3A").get("$").and_then(Json::as_str) == Some("STU_1CCEA5F7")
+        && field(fields, "m_F198FD3A")
+            .get("links")
+            .is_some_and(|links| links.as_array().is_some_and(Vec::is_empty))
+        && node.links("m_beginPlug").next().is_none()
+        && node.links("m_onFinishedPlug").next().is_none()
+        && node.links("m_subgraphPlug").next().is_none())
+    .then_some(duration)
 }
 
 fn explosion_position(config: &Json) -> bool {
@@ -722,8 +840,10 @@ fn explosion_float(config: &Json) -> bool {
 
 fn native_expression_operand(config: &Json) -> bool {
     let vars = field(config, "m_configVars");
-    field(config, "$").as_str() == Some("STU_919FD47C")
-        && script_expr::native_fields(config, &["m_expression", "m_configVars"])
+    matches!(
+        field(config, "$").as_str(),
+        Some("STU_919FD47C" | "STUConfigVarExpression")
+    ) && script_expr::native_fields(config, &["m_expression", "m_configVars"])
         && field(config, "m_expression").is_object()
         && (vars.is_null() || vars.is_array())
 }
@@ -1089,7 +1209,7 @@ pub(super) fn is_base_health_pool(node: &Node) -> bool {
             || matches!(script_expr::lvalue(config("m_CEAB19E8")), Ok(Some(_))))
 }
 
-pub(super) fn named_temporary_shield(node: &Node, raw: u16) -> Option<u64> {
+pub(super) fn named_temporary_pool(node: &Node, raw: u16) -> Option<(PoolKind, u64)> {
     let config = |name| field(&node.fields, name);
     let flag = |name, enabled| {
         let value = config(name);
@@ -1098,18 +1218,24 @@ pub(super) fn named_temporary_shield(node: &Node, raw: u16) -> Option<u64> {
                 || field(value, "m_value").as_u64() == Some(u64::from(enabled)))
     };
     let source = config("m_69A20070");
+    let kind = pool_kind(config("m_7E8B666C"))?;
+    let initial = config("m_BCFDD2E9");
+    let full_on_creation = match kind {
+        PoolKind::Shields => initial.is_null(),
+        PoolKind::Armour => !initial.is_null() && initial == config("m_amount"),
+        PoolKind::Health => false,
+    };
     if !node.is_networked()
         || node.state != Some(raw)
         || !node.is_state()
         || node.is_action()
-        || pool_kind(config("m_7E8B666C")) != Some(PoolKind::Shields)
+        || !full_on_creation
         || !flag("m_0E8A5C8E", true)
         || !flag("m_64839023", false)
         || !is_self_target(node, "m_FA3ECC43")
         || !script_expr::native_shape(source, "STU_FEDD683C", Some("m_entity"))
         || !script_expr::native_shape(field(source, "m_entity"), "STU_B5A0CAF0", None)
         || ![
-            "m_BCFDD2E9",
             "m_4895B8B6",
             "m_FF79E783",
             "m_AF1104D0",
@@ -1135,6 +1261,7 @@ pub(super) fn named_temporary_shield(node: &Node, raw: u16) -> Option<u64> {
                         | "m_69A20070"
                         | "m_7E8B666C"
                         | "m_7BE02F89"
+                        | "m_BCFDD2E9"
                         | "m_0E8A5C8E"
                         | "m_64839023"
                         | "m_amount"
@@ -1158,7 +1285,7 @@ pub(super) fn named_temporary_shield(node: &Node, raw: u16) -> Option<u64> {
     {
         return None;
     }
-    script_expr::named_shield_identifier(config("m_7BE02F89"))
+    Some((kind, script_expr::named_shield_identifier(config("m_7BE02F89"))?))
 }
 
 pub(super) fn is_wave_health_pool(node: &Node) -> bool {
@@ -1413,4 +1540,19 @@ fn is_parent_owned_graph(node: &Node) -> bool {
                 value.is_null() || value.as_array().is_some_and(Vec::is_empty)
             }));
     has_no_finish_operand && has_no_alternate
+}
+
+/// A compiled zero curve has no velocity contribution. Keep its authored
+/// lifetime instead of substituting a launch or a ground-contact timeout.
+pub(super) fn is_zero_motion_curve(node: &Node) -> bool {
+    let source = field(&node.fields, "m_E16940C4");
+    let curve = field(source, "m_compiled");
+    let Some(times) = field(curve, "m_timeKeys").as_array() else { return false; };
+    let Some(values) = field(curve, "m_valueKeys").as_array() else { return false; };
+    source.get("$").and_then(Json::as_str) == Some("STUAnimCurve")
+        && curve.get("$").and_then(Json::as_str) == Some("STUAnimCurveCompiled")
+        && !times.is_empty() && times.len() == values.len()
+        && times.iter().all(|v| v.as_f64().is_some_and(f64::is_finite))
+        && times.windows(2).all(|p| p[0].as_f64() <= p[1].as_f64())
+        && values.iter().all(|v| v.as_f64() == Some(0.0))
 }

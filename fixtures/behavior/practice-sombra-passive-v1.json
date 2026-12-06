@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "case_id": "practice.sombra-uncast-passive-health-pools.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic-prepared-runtime",
+    "client_acceptance": false,
+    "native_description_source": "104319 extracted hero00000000012E.075 / Opportunist / PassiveAbility",
+    "native_description": "You detect critically injured enemies through walls.",
+    "primary_historical_source": "https://overwatch.blizzard.com/pt-br/news/patch-notes/live/2018/2/"
+  },
+  "health_percentages": [
+    100,
+    51,
+    50,
+    49
+  ],
+  "expected": {
+    "casts": 0,
+    "health_pool_current_and_maximum_match_authoritative": true,
+    "uncast_server_team_reveal_instances": 0,
+    "native_passive_wall_visibility": "50% health or less; original-client rendering requires manual acceptance"
+  }
+}

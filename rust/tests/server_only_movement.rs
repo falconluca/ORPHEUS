@@ -58,6 +58,7 @@ fn direction_mod_turns_throttles() {
                         v[1].as_f64().unwrap() as f32,
                         v[2].as_f64().unwrap() as f32,
                     ],
+                    priority: 0.0,
                 }
             })
             .collect();

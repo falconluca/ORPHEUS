@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "case_id": "reinhardt-contact-recast-v1",
+  "input": {
+    "build": 104319,
+    "atan2_degrees": [[1, 0, 90], [-1, 0, -90], [-1, -1, -135], [0, 0, 0]],
+    "hammer_targets": [
+      "near_enemy",
+      "second_near_enemy",
+      "far_enemy",
+      "near_ally"
+    ],
+    "fire_strike_presses": [
+      "ready",
+      "recovering",
+      "ready_again"
+    ],
+    "flight": {
+      "speed": 25,
+      "radius": 0.85,
+      "damage": 100,
+      "wall_z": 3.8,
+      "same_wire_replacement_frame": 4
+    }
+  },
+  "expected": {
+    "hammer_health_loss": [
+      85,
+      85,
+      0,
+      0
+    ],
+    "accepted_volleys": 2,
+    "charge_casts_after_contact": 2,
+    "hammer_lethal_health": [200, 115, 30, 0],
+    "minimum_cast_interval_ms": 6000,
+    "pass_through_before_wall": [
+      10,
+      10,
+      11
+    ],
+    "fire_strike_health_loss": [
+      100,
+      100,
+      0,
+      0
+    ]
+  },
+  "evidence": "synthetic-input-and-prepared-room",
+  "target_build": 104319
+}

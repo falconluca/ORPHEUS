@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "schema_version": 1,
+  "case_id": "ability.reset-preserves-live-cooldown-link.v1",
+  "target_build": 104319,
+  "scope": "Synthetic ability lifecycle for host reset API. Independent graph numbering and both variable scopes; original-client acceptance is separate.",
+  "input": {
+    "reset_repeats": 2,
+    "cooldown_seconds": 5.0
+  },
+  "expected": {
+    "reset_clears_remaining_seconds": true,
+    "reset_keeps_cooldown_link": true,
+    "next_activation_rearms_timer": true,
+    "early_press_after_reset_is_refused": true
+  },
+  "graphs": [
+    {
+      "index": 86,
+      "items": 3,
+      "nodes": [
+        {
+          "pos": 0,
+          "class": "STUStatescriptEntry",
+          "uid": 0,
+          "rid": 0,
+          "remote": -1,
+          "state": null,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_outPlug": {
+              "$": "Plug",
+              "links": [
+                [
+                  1,
+                  "m_beginPlug"
+                ]
+              ],
+              "m_FF3DAF1E": []
+            },
+            "m_2BBEEAB8": false,
+            "m_ADEB6E05": false
+          }
+        },
+        {
+          "pos": 1,
+          "class": "STUStatescriptStateAbility",
+          "uid": 1,
+          "rid": 1,
+          "remote": -1,
+          "state": 0,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_A5F1A77B": 35,
+            "m_150F0D92": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 831,
+              "m_60DB8F99": 0
+            },
+            "m_F495731F": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 831,
+              "m_60DB8F99": 0
+            },
+            "m_out_CooldownVar": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 830,
+              "m_60DB8F99": 0
+            },
+            "m_4E22B5C4": {
+              "$": "Plug",
+              "links": [
+                [
+                  2,
+                  "m_inPlug"
+                ]
+              ],
+              "m_FF3DAF1E": []
+            },
+            "m_2BBEEAB8": true,
+            "m_ADEB6E05": false
+          }
+        },
+        {
+          "pos": 2,
+          "class": "STUStatescriptActionSetVar",
+          "uid": 2,
+          "rid": 2,
+          "remote": -1,
+          "state": null,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_out_Var": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 830,
+              "m_60DB8F99": 0
+            },
+            "m_value": 5.0,
+            "m_2BBEEAB8": false,
+            "m_ADEB6E05": true
+          }
+        }
+      ],
+      "states": [
+        1
+      ],
+      "entries": [
+        0
+      ],
+      "remote": [],
+      "sync_vars": [],
+      "containers": {},
+      "unknown_nodes": [],
+      "fields": {
+        "m_680A2CB2": [
+          0
+        ]
+      },
+      "header": {
+        "m_nodesBitCount": 4,
+        "m_statesBitCount": 4,
+        "m_remoteSyncNodesBitCount": 4,
+        "m_syncVarsBitCount": 4
+      }
+    },
+    {
+      "index": 87,
+      "items": 3,
+      "nodes": [
+        {
+          "pos": 0,
+          "class": "STUStatescriptEntry",
+          "uid": 0,
+          "rid": 0,
+          "remote": -1,
+          "state": null,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_outPlug": {
+              "$": "Plug",
+              "links": [
+                [
+                  1,
+                  "m_beginPlug"
+                ]
+              ],
+              "m_FF3DAF1E": []
+            },
+            "m_2BBEEAB8": false,
+            "m_ADEB6E05": false
+          }
+        },
+        {
+          "pos": 1,
+          "class": "STUStatescriptStateAbility",
+          "uid": 1,
+          "rid": 1,
+          "remote": -1,
+          "state": 0,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_A5F1A77B": 35,
+            "m_150F0D92": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 831,
+              "m_60DB8F99": 0
+            },
+            "m_F495731F": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 831,
+              "m_60DB8F99": 0
+            },
+            "m_out_CooldownVar": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 830,
+              "m_60DB8F99": 1
+            },
+            "m_4E22B5C4": {
+              "$": "Plug",
+              "links": [
+                [
+                  2,
+                  "m_inPlug"
+                ]
+              ],
+              "m_FF3DAF1E": []
+            },
+            "m_2BBEEAB8": true,
+            "m_ADEB6E05": false
+          }
+        },
+        {
+          "pos": 2,
+          "class": "STUStatescriptActionSetVar",
+          "uid": 2,
+          "rid": 2,
+          "remote": -1,
+          "state": null,
+          "client_only": false,
+          "server_only": false,
+          "fields": {
+            "m_out_Var": {
+              "$": "STUConfigVarDynamic",
+              "m_identifier": 830,
+              "m_60DB8F99": 1
+            },
+            "m_value": 5.0,
+            "m_2BBEEAB8": false,
+            "m_ADEB6E05": true
+          }
+        }
+      ],
+      "states": [
+        1
+      ],
+      "entries": [
+        0
+      ],
+      "remote": [],
+      "sync_vars": [],
+      "containers": {},
+      "unknown_nodes": [],
+      "fields": {
+        "m_680A2CB2": [
+          0
+        ]
+      },
+      "header": {
+        "m_nodesBitCount": 4,
+        "m_statesBitCount": 4,
+        "m_remoteSyncNodesBitCount": 4,
+        "m_syncVarsBitCount": 4
+      }
+    }
+  ],
+  "bodies": {},
+  "missing": []
+}

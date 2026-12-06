@@ -162,6 +162,8 @@ enum Field {
     F32,
 }
 
+pub(crate) const EQUIPPED_COSMETICS: u8 = 65;
+
 fn layout(index: u8) -> Result<&'static [Field], WorldError> {
     use Field::*;
     const HEALTH: [Field; 53] = {
@@ -180,7 +182,10 @@ fn layout(index: u8) -> Result<&'static [Field], WorldError> {
             fields[index] = match index {
                 // These nested fields have no writer in the reference.
                 0..=4 => Unsupported,
-                5..=18 => U64,
+                // Retail 104319 encodes the 14 stat GUIDs as compact byte-masked IDs
+                // (not raw u64); raw u64 desyncs fields 19 (score), 20 (threshold),
+                // 21..=34 (stat values), and 36 (on_fire).
+                5..=18 => Id,
                 _ => F32,
             };
             index += 1;
@@ -194,6 +199,8 @@ fn layout(index: u8) -> Result<&'static [Field], WorldError> {
         44 => &[Entity, Entity, Entity],
         51 => &HEALTH,
         64 => &STATS,
+        EQUIPPED_COSMETICS => &[Id; 9],
+        72 => &[Entity],
         74 => &[Id, I16, I8, U8, U8, I8, U8, U8, U8],
         75 => &[Id; 6],
         90 => &[Leases],
@@ -355,7 +362,12 @@ pub fn health(now: f32, most: f32, armour: f32, shields: f32) -> Component {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Movement {
     pub position: [f64; 3],
+    /// Native kinematics +360/+364: reference entity and authored BoneGUID low32.
+    /// Position and orientation are local to this live model frame when present.
+    pub parent: Option<(u32, u32)>,
     pub yaw: i32,
+    /// Euler rotation of the entity. `pitch` is the separate aim word.
+    pub body_pitch: i32,
     pub pitch: i32,
     pub velocity: [f64; 3],
     pub flags: u32,
@@ -371,6 +383,32 @@ pub struct Movement {
     pub spring: [i32; 2],
     pub spring_speed: f64,
     pub fall: f32,
+}
+
+impl Movement {
+    /// Observer records describe the pose at the outgoing packet's tick.
+    /// Express the pose's auxiliary command stamps on the room clock used
+    /// to sample it, independently of either client's command clock.
+    pub(crate) fn for_observer(mut self, sampled_at: u32) -> Self {
+        if let Some(command_frame) = self.frame.take() {
+            let room_frame = |frame: u32| {
+                if frame >= command_frame {
+                    sampled_at.saturating_add(frame - command_frame)
+                } else {
+                    sampled_at.saturating_sub(command_frame - frame)
+                }
+            };
+            self.input_frame = self.input_frame.map(|frame| {
+                if frame == NO_INPUT {
+                    NO_INPUT
+                } else {
+                    room_frame(frame)
+                }
+            });
+            self.crouch_frame = self.crouch_frame.map(room_frame);
+        }
+        self
+    }
 }
 
 fn quantize(value: f64) -> Result<i64, WorldError> {
@@ -506,7 +544,13 @@ pub fn write_movement(
     } else {
         out.bit(false);
     }
-    out.bits(0, 2)?; // No Euler pitch or roll.
+    let body_pitch = state.body_pitch as u16;
+    if body_pitch != 0 {
+        selector(out, i64::from(body_pitch), 2, 16)?;
+    } else {
+        out.bit(false);
+    }
+    out.bit(false); // No Euler roll.
     for axis in position {
         selector(out, axis, 2, MOVEMENT_AXIS_BITS)?;
     }
@@ -522,10 +566,13 @@ pub fn write_movement(
         }
     }
     out.bits(0, 9)?;
+    // Legacy Create attachments use the entity root. An authored relative
+    // model control additionally preserves the named bone for animated lookup.
+    let parent = state.parent.or_else(|| parent.map(|entity| (entity, 0)));
     out.bit(parent.is_some());
-    if let Some(parent) = parent {
-        out.bits(u64::from(parent), 32)?;
-        out.bits(0, 32)?; // Scene-node matrix index.
+    if let Some((entity, bone)) = parent {
+        out.bits(u64::from(entity), 32)?;
+        out.bits(u64::from(bone), 32)?;
     }
     delta(out, i64::from(state.spring[0]), &[8, 12, 17])?;
     delta(out, speed, &[8, 10, 24])?;
@@ -574,6 +621,11 @@ pub struct Create {
     pub rotation: [f32; 4],
     pub movement: Option<Movement>,
     pub frame_back: u32,
+    /// When set, stamp the embedded movement record `lead` ticks ahead of the
+    /// packet frame (`CREATE_BASE - (tick + lead)`) at serialization time.
+    /// Keeps the own body's initial movement ahead of client-predicted frames
+    /// without saturating at `0xFFFF_FFFE`.
+    pub frame_lead: Option<u32>,
     pub skin: SkinTheme,
     pub movement_parent: Option<u32>,
 }
@@ -588,6 +640,7 @@ impl Create {
             rotation: [0.0, 0.0, 0.0, 1.0],
             movement: None,
             frame_back: 1,
+            frame_lead: None,
             skin: SkinTheme::default(),
             movement_parent: None,
         }
@@ -596,6 +649,10 @@ impl Create {
 
 /// Create a definition-based entity. The origin is its bit offset in the payload.
 pub fn create(origin: usize, entity: &Create) -> Result<BitWriter, WorldError> {
+    create_at(origin, entity, None)
+}
+
+fn create_at(origin: usize, entity: &Create, tick: Option<u32>) -> Result<BitWriter, WorldError> {
     let mut flags = entity.flags;
     if entity.movement.is_some() {
         flags |= WITH_MOVEMENT;
@@ -622,10 +679,14 @@ pub fn create(origin: usize, entity: &Create) -> Result<BitWriter, WorldError> {
         }
     }
     if let Some(movement) = &entity.movement {
+        let frame_back = match (entity.frame_lead, tick) {
+            (Some(lead), Some(tick)) => CREATE_BASE.wrapping_sub(tick.wrapping_add(lead)),
+            _ => entity.frame_back,
+        };
         write_movement(
             &mut out,
             movement,
-            Some(entity.frame_back),
+            Some(frame_back),
             Some(CREATE_BASE),
             entity.movement_parent,
         )?;
@@ -705,7 +766,7 @@ fn write_entity(out: &mut BitWriter, item: &EntityUpdate, tick: u32) -> Result<(
     out.bits(opcode, 2)?;
     let origin = out.bit_len() + 14;
     let record = match operation {
-        Operation::Create(entity) => Some(create(origin, entity)?),
+        Operation::Create(entity) => Some(create_at(origin, entity, Some(tick))?),
         Operation::Placeable(index) => Some(create_placeable(origin, *index)?),
         Operation::Update(components) => Some(update(origin, components)?),
         Operation::Destroy => None,
@@ -895,6 +956,33 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn movement_writes_body_pitch_independently_of_aim() {
+        let case: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/escort-assembly-seat-pose-v1.json"
+        ))
+        .unwrap();
+        let input = &case["input"]["movement"];
+        let expected = &case["expected"];
+        let movement = Movement {
+            position: std::array::from_fn(|i| input["position"][i].as_f64().unwrap()),
+            yaw: input["yaw"].as_i64().unwrap() as i32,
+            body_pitch: input["body_pitch"].as_i64().unwrap() as i32,
+            pitch: input["aim_pitch"].as_i64().unwrap() as i32,
+            ..Movement::default()
+        };
+        let mut out = BitWriter::new();
+        write_movement(&mut out, &movement, None, None, None).unwrap();
+        assert_eq!(
+            out.bit_len() as u64,
+            expected["movement_bits"].as_u64().unwrap()
+        );
+        assert_eq!(
+            out.as_bytes(),
+            hex(expected["movement_bytes"].as_str().unwrap())
+        );
+    }
+
     fn entity(entity: u32, operation: Operation) -> EntityUpdate {
         EntityUpdate {
             entity,
@@ -914,6 +1002,7 @@ mod tests {
         Movement {
             position: [1.5, -2.25, 3.0],
             yaw: 33067,
+            body_pitch: 0,
             pitch: -32769,
             velocity: [0.5, 2.0, -1.25],
             flags: 0x8010_0405,
@@ -927,7 +1016,36 @@ mod tests {
             spring: [-130, -3000],
             spring_speed: 1.625,
             fall: -3.5,
+            parent: None,
         }
+    }
+
+    #[test]
+    fn controller_emote_fields_match_the_reference_cosmetics_update() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/wheel-emote-presentation-v1.json"
+        ))
+        .unwrap();
+        let mut slots = [None, None, None, None, None, None, None, None, None];
+        for (field, guid) in slots[5..].iter_mut().zip(
+            fixture["input"]["emote_slots"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .chain(std::iter::once(&serde_json::Value::String("0x0".into()))),
+        ) {
+            *field = Some(ComponentValue::Id(
+                crate::accounts::parse_guid(guid.as_str().unwrap()).unwrap(),
+            ));
+        }
+        let mut writer = BitWriter::new();
+        write_components(&mut writer, 0, &[component(EQUIPPED_COSMETICS, slots)]).unwrap();
+        assert_eq!(
+            writer.into_bytes(),
+            hex(fixture["expected"]["controller_cosmetics_update_hex"]
+                .as_str()
+                .unwrap())
+        );
     }
 
     #[test]
@@ -998,6 +1116,57 @@ mod tests {
                 tick: 3975
             })
         ));
+    }
+
+    #[test]
+    fn observer_movement_uses_the_room_clock_without_retiming_owner_corrections() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            command_frame: u32,
+            input_frame: Option<u32>,
+            crouch_frame: Option<u32>,
+            sample_tick: u32,
+            packet_tick: u32,
+            observed_input_frame: Option<u32>,
+            observed_crouch_frame: Option<u32>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Contract {
+            cases: Vec<Case>,
+        }
+        let contract: Contract = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/observer-movement-clock-v1.json"
+        ))
+        .unwrap();
+        for case in contract.cases {
+            let owner_pose = Movement {
+                frame: Some(case.command_frame),
+                input_frame: case.input_frame,
+                crouch_frame: case.crouch_frame,
+                ..moving()
+            };
+            let observer_pose = owner_pose.for_observer(case.sample_tick);
+            assert_eq!(
+                observer_pose,
+                Movement {
+                    frame: None,
+                    input_frame: case.observed_input_frame,
+                    crouch_frame: case.observed_crouch_frame,
+                    ..owner_pose
+                },
+            );
+            let record = movement_record(&observer_pose, Some(case.packet_tick)).unwrap();
+            assert_eq!(
+                record,
+                movement_record(&observer_pose, Some(case.packet_tick + 3)).unwrap(),
+            );
+            if case.command_frame > case.packet_tick {
+                assert!(matches!(
+                    movement_record(&owner_pose, Some(case.packet_tick)),
+                    Err(WorldError::FutureMovement { .. })
+                ));
+            }
+        }
     }
 
     #[test]

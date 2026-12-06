@@ -13,9 +13,10 @@ use serde_json::Value as Json;
 use crate::{
     script_expr::{self, EvalError, Scope, StackPriority, truthy},
     script_graph::{
-        Graph, GraphStore, Node, asset_guid, directed_numeric_payload, message_parameter_id,
+        Graph, GraphStore, Node, asset_guid, decode_link, directed_numeric_payload,
+        message_parameter_id,
     },
-    script_runtime::{ButtonEdge, FRAME_MS, button_edges, frame_start},
+    script_runtime::{ButtonEdge, DispatchOrigin, FRAME_MS, button_edges, frame_start},
     script_wire::{Value, Variables},
 };
 
@@ -40,9 +41,14 @@ use super::{
 
 mod contact_combat;
 mod effects;
+mod message_state;
 mod nodes;
+mod retail_catalog;
+mod static_trace;
 mod target_tracking;
 mod transitions;
+mod wall_climb;
+mod wall_ride;
 
 pub(super) struct Vm<'graph, 'world, 'machine, W> {
     pub(super) graphs: &'graph GraphStore,
@@ -51,6 +57,8 @@ pub(super) struct Vm<'graph, 'world, 'machine, W> {
     pub(super) parameters: Option<Arc<Variables>>,
     health_context: HostHealthContext,
     observed_input: Option<ObservationInput>,
+    pub(super) command_frame: Option<u32>,
+    origin: DispatchOrigin,
     settled_damage_receiver: Option<u16>,
     pub(super) output_write_depth: usize,
 }
@@ -68,6 +76,8 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             parameters: None,
             health_context: HostHealthContext::default(),
             observed_input: None,
+            command_frame: None,
+            origin: DispatchOrigin::Ordinary,
             settled_damage_receiver: None,
             output_write_depth: 0,
         }
@@ -166,6 +176,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         let apply_schema =
             self.machine.public_schemas && !matches!(startup, Startup::Played { .. });
         self.machine.claim_instance_id(id, scope.is_isolated())?;
+        self.machine.snapshot_dirty = true;
         self.machine.snapshot.instances.insert(
             id,
             Instance {
@@ -282,6 +293,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
     ) -> Result<(), InitFault> {
         self.machine.frame = frame;
         self.machine.now_ms = frame_start(frame);
+        self.observe_wall_climb_lifetime();
         if let Some(command) = command {
             self.queue_buttons(command)?;
         }
@@ -311,12 +323,19 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         if self.machine.control_blocked {
             command.buttons = 0;
             command.action = 0;
+            command.forward = 0;
+            command.right = 0;
         }
+        let next_directions = crate::script_runtime::direction_bits(command.forward, command.right);
         let edges: Vec<_> = button_edges(
             self.machine.command_buttons,
             command.buttons,
             command.action,
         )
+        .chain(crate::script_runtime::direction_edges(
+            self.machine.command_directions,
+            next_directions,
+        ))
         .collect();
         self.machine
             .queues
@@ -329,6 +348,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             }
         }
         self.machine.command_buttons = command.buttons;
+        self.machine.command_directions = next_directions;
         Ok(())
     }
 
@@ -388,6 +408,33 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                     && matches!(state.kind, StateKind::LogicalButton { down } if down != edge.pressed)
             }) {
                 self.set_button_down(key, node, edge.pressed, 0)?;
+            }
+        }
+        if edge.pressed {
+            let mut recheck = Vec::new();
+            for condition in &self.graph(id).nodes {
+                if condition.class != "STU_7DEB522D" || !condition.runs_on_server() {
+                    continue;
+                }
+                if self.logical_button_id(id, condition, None) != Some(edge.button) {
+                    continue;
+                }
+                for target in array_field(&condition.fields, "m_122DF0CA") {
+                    if let Some(raw) = target.as_u64().and_then(|value| u16::try_from(value).ok()) {
+                        recheck.push(raw);
+                    }
+                }
+            }
+            for raw in recheck {
+                let key = StateKey { instance: id, raw };
+                if self
+                    .state(key)
+                    .is_some_and(|state| state.active && !state.ending)
+                {
+                    if let Some(node) = self.graph(id).state(usize::from(raw)) {
+                        self.try_complete(key, node, 0)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -551,7 +598,10 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             || (early
                 && (button.is_some_and(|button| self.logical_button_blocked(key, node, button))
                     || !self.logical_button_allows_press(key.instance, node)));
-        let held = !blocked && self.button_held(key, node);
+        let require_fresh_press = self
+            .evaluate(key.instance, node, field(&node.fields, "m_4B925089"), None)
+            .is_some_and(|value| truthy(&value));
+        let held = !require_fresh_press && !blocked && self.button_held(key, node);
         let buffered = early && !blocked;
         let down = held || buffered;
         self.state_mut(key).expect("active logical button").kind =
@@ -958,6 +1008,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         if pressed {
             self.take_ability_press(key, node, start);
         }
+        self.state_mut(key).expect("active ability").ability_start_button = start;
         self.set_ability_flags(key, flags | if start != 0 { ABILITY_HELD } else { 0 });
         if ability_is_stacked(node) {
             self.push_ability(key, node, depth)
@@ -1024,9 +1075,13 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         let id = key.instance;
         let flags = self.ability_flags(key).expect("active ability");
         self.set_ability_flags(key, flags | ABILITY_RUNNING);
+        self.ability_vars(id, node, "m_EF3C5C73")?;
         self.follow(id, node, "m_B969AFC9", Some(key), depth)?;
         self.follow(id, node, "m_4E22B5C4", Some(key), depth)?;
-        self.ability_vars(id, node, "m_EF3C5C73")
+        if let Some(button) = self.state(key).map(|s| s.ability_start_button).filter(|&b| b != 0) {
+            self.world.ability_started(self.site(id, node), button);
+        }
+        Ok(())
     }
 
     pub(in crate::script_init) fn stop_ability(
@@ -1093,6 +1148,9 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         };
         let modifier = self.machine.value(VarKey::Entity(3652), None);
         let mut rate = (script_expr::to_float(&modifier) + 1.0) as f32;
+        if (self.machine.cooldown_scale - 1.0).abs() > 1e-9 && self.machine.cooldown_scale > 0.0 {
+            rate = (f64::from(rate) / self.machine.cooldown_scale.clamp(0.05, 10.0)) as f32;
+        }
         let scalar = field(&node.fields, "m_F7CAF887");
         if !scalar.is_null() {
             let Some(value) = self.evaluate(id, node, scalar, None) else {
@@ -1190,10 +1248,10 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                 }
                 // Settle script work before the next input edge at this instant.
                 // A press and release can share a timestamp.
-                while let Some(event) =
+                while let Some((event, origin)) =
                     self.machine
                         .queues
-                        .pop_due(id, self.machine.now_ms, |event| {
+                        .pop_due_with_origin(id, self.machine.now_ms, |event| {
                             !matches!(event, Event::Button(_))
                         })
                 {
@@ -1202,6 +1260,11 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                     }
                     events += 1;
                     self.spend("event dispatch")?;
+                    self.origin = origin;
+                    self.command_frame = match origin {
+                        DispatchOrigin::Command(frame) => Some(frame),
+                        _ => None,
+                    };
                     let key = |raw| StateKey { instance: id, raw };
                     match event {
                         Event::Entry(position) => {
@@ -1255,6 +1318,9 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                         Event::SpawnResult { key, positions } => {
                             self.finish_spawn_search(key, positions)?
                         }
+                        Event::MoveResult { key, outcome } => {
+                            self.deliver_move_result(key, outcome)?
+                        }
                         Event::Message {
                             position,
                             sender,
@@ -1263,19 +1329,20 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                             settled_damage,
                             room_directed,
                         } => {
-                            if room_directed && self.machine.owner_dead {
-                                continue;
+                            if !room_directed || !self.machine.owner_dead {
+                                self.deliver(
+                                    id,
+                                    position,
+                                    sender,
+                                    parameters,
+                                    health_context,
+                                    settled_damage,
+                                )?;
                             }
-                            self.deliver(
-                                id,
-                                position,
-                                sender,
-                                parameters,
-                                health_context,
-                                settled_damage,
-                            )?;
                         }
                     }
+                    self.command_frame = None;
+                    self.origin = DispatchOrigin::Ordinary;
                 }
                 if !self.machine.snapshot.instances.contains_key(&id) {
                     break;
@@ -1380,6 +1447,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             .iter()
             .any(|existing| existing.site == diagnostic.site && existing.issue == diagnostic.issue)
         {
+            self.machine.snapshot_dirty = true;
             self.machine.snapshot.diagnostics.push(diagnostic);
         }
     }
@@ -1394,9 +1462,26 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         delay_ms: u64,
         event: Event,
     ) -> Result<(), InitFault> {
-        self.machine
-            .queues
-            .push(id, self.machine.now_ms.saturating_add(delay_ms), event)?;
+        // Carry the input view through immediate graph work, including child
+        // startup. Later timers sample their own current frame.
+        let origin = if matches!(self.origin, DispatchOrigin::BodyDeath(_))
+            && matches!(
+                &event,
+                Event::Begin(_) | Event::Finish(_) | Event::Timer(..)
+            ) {
+            self.origin
+        } else if delay_ms == 0 {
+            self.command_frame
+                .map_or(DispatchOrigin::Ordinary, DispatchOrigin::Command)
+        } else {
+            DispatchOrigin::Ordinary
+        };
+        self.machine.queues.push_with_origin(
+            id,
+            self.machine.now_ms.saturating_add(delay_ms),
+            event,
+            origin,
+        )?;
         Ok(())
     }
 
@@ -1622,6 +1707,38 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                     return Ok(false);
                 }
             }
+            Value::Array(targets) if self.world.admits_generic_player_runtime(site) => {
+                let Some(params) = self.play_parameters(id, node)? else {
+                    return Ok(false);
+                };
+                let source = match self
+                    .machine
+                    .value(VarKey::Instance(id, SCRIPT_SOURCE), None)
+                {
+                    Value::Entity(source) if script_expr::valid_entity(source) => source,
+                    _ => site.entity,
+                };
+                for item in targets {
+                    if let Value::Entity(target) = item {
+                        if !script_expr::valid_entity(target) {
+                            continue;
+                        }
+                        let request = PlayScript {
+                            policy,
+                            overrides: overrides.clone(),
+                            graph,
+                            source,
+                            parameters: params.clone(),
+                            auto_retire,
+                        };
+                        if target == site.entity {
+                            self.start_loaded_script(site, &request)?;
+                        } else {
+                            let _ = self.world.play_script(site, target, request);
+                        }
+                    }
+                }
+            }
             _ => {
                 self.report(site, Issue::UnsupportedField("PlayScript target component"));
                 return Ok(false);
@@ -1656,12 +1773,11 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             let Some(value) = self.evaluate(id, node, field(row, "m_value"), None) else {
                 return Ok(None);
             };
-            let mut values = Vec::new();
-            let mut pending = match value {
-                Value::Array(items) => items,
-                Value::Null => Vec::new(),
-                item => vec![item],
+            let Value::Array(mut pending) = value else {
+                params.push((parameter, value));
+                continue;
             };
+            let mut values = Vec::new();
             pending.reverse();
             while let Some(item) = pending.pop() {
                 self.spend("PlayScript parameter item")?;
@@ -1692,11 +1808,12 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             self.report(site, Issue::UnsupportedField("PlayScript policy"));
             return Ok(());
         }
-        let scope = match self.instance_scope(site.instance) {
-            InstanceScope::Isolated if site.entity != self.machine.snapshot.entity => {
-                InstanceScope::Projected
-            }
-            scope => scope,
+        // Instance IDs belong to their component. Only a local caller's
+        // instance can determine the scope inside this component.
+        let scope = if site.entity == self.machine.snapshot.entity {
+            self.instance_scope(site.instance)
+        } else {
+            InstanceScope::Projected
         };
         let matches: Vec<_> = self
             .machine
@@ -1710,6 +1827,9 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         if *policy == 0 && !matches.is_empty() {
             return Ok(());
         }
+        let origins = (site.entity == self.machine.snapshot.entity)
+            .then(|| self.machine.root_status_origins(site.instance).cloned())
+            .flatten();
         if *policy == 3 {
             for id in &matches {
                 self.destroy(*id)?;
@@ -1728,6 +1848,15 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             None
         };
         let id = if let Some(id) = reused {
+            // An independent activation gets its authored lifetime. Multiple
+            // status applications sharing a reaction each keep their claim.
+            if let Some(origins) = origins {
+                if let Some(owners) = self.machine.status_origins.get_mut(&id) {
+                    owners.extend(origins);
+                }
+            } else {
+                self.machine.status_origins.remove(&id);
+            }
             id
         } else {
             let id = self.machine.next_instance_id(scope.is_isolated())?;
@@ -1741,6 +1870,9 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                 },
                 scope,
             )?;
+            if let Some(origins) = origins {
+                self.machine.status_origins.insert(id, origins);
+            }
             id
         };
         self.queue_play_schema(id, *graph, overrides)?;
@@ -2253,7 +2385,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         Ok(true)
     }
 
-    fn capture_callout(&mut self, id: u16, node: &Node) -> bool {
+    fn capture_frame_action(&mut self, id: u16, node: &Node) -> bool {
         use super::{FrameAction, FrameCallout};
 
         const HISTORY: usize = 32;
@@ -2267,10 +2399,6 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                 .graph(id)
                 .remote_node(remote)
                 .is_none_or(|mapped| mapped.pos != node.pos)
-            || !matches!(
-                node.field("m_text").and_then(|text| text["$"].as_str()),
-                Some("STU_E7579408" | "STU_919FD47C" | "STUConfigVarExpression")
-            )
         {
             return false;
         }
@@ -2288,6 +2416,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                 ((owner, variable.id), self.machine.value(key, None))
             })
             .collect();
+        self.machine.snapshot_dirty = true;
         let history = &mut self.machine.snapshot.frame_actions;
         let previous = history.back().map_or(0, |action| action.callout.serial);
         let Some(serial) = previous.checked_add(1) else {
@@ -2309,7 +2438,15 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
 
     fn play_actor_criterion(&mut self, id: u16, node: &Node) {
         let site = self.site(id, node);
-        if self.machine.owner_dead || !self.world.actor_voice_available(site) {
+        let from_death = match self.origin {
+            DispatchOrigin::BodyDeath(generation) if generation == self.machine.life_generation => {
+                true
+            }
+            DispatchOrigin::BodyDeath(_) => return,
+            _ if self.machine.owner_dead => return,
+            _ => false,
+        };
+        if !from_death && !self.world.actor_voice_available(site) {
             return;
         }
         // Criteria may belong to other services. An unavailable voice operand
@@ -2323,19 +2460,97 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         ) else {
             return;
         };
-        let speaker = self.evaluate_with_context(
-            site,
-            field(&node.fields, "m_targets"),
-            None,
-            Value::Null,
-            false,
-        );
-        if speaker != Ok(Value::Entity(site.entity)) {
-            return;
+        let targets_field = field(&node.fields, "m_targets");
+        let speaker = if script_expr::assignment_group_source(targets_field).is_some() {
+            self.assignment_group(id, node, targets_field)
+                .ok()
+                .flatten()
+        } else {
+            self.evaluate_with_context(site, targets_field, None, Value::Null, false)
+                .ok()
+        };
+        let speakers = match speaker {
+            Some(Value::Entity(entity)) if script_expr::valid_entity(entity) => vec![entity],
+            Some(Value::Array(items)) if items.len() <= RoomCue::MAX_TARGETS => {
+                let mut seen = std::collections::BTreeSet::new();
+                items
+                    .into_iter()
+                    .filter_map(|item| match item {
+                        Value::Entity(entity)
+                            if script_expr::valid_entity(entity) && seen.insert(entity) =>
+                        {
+                            Some(entity)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            }
+            _ => return,
+        };
+        let subject_field = field(&node.fields, "m_8C8C5285");
+        let subject = if subject_field.is_null() {
+            None
+        } else {
+            match self.evaluate_with_context(site, subject_field, None, Value::Null, false) {
+                Ok(Value::Entity(wire)) if script_expr::valid_entity(wire) => Some(wire),
+                _ => None,
+            }
+        };
+        let audience_field = field(&node.fields, "m_297E0B63");
+        let explicit_audience = if audience_field.is_null() {
+            None
+        } else {
+            let evaluated = if script_expr::assignment_group_source(audience_field).is_some() {
+                self.assignment_group(id, node, audience_field)
+                    .ok()
+                    .flatten()
+            } else {
+                self.evaluate_with_context(site, audience_field, None, Value::Null, false)
+                    .ok()
+            };
+            match evaluated {
+                Some(Value::Entity(entity)) if script_expr::valid_entity(entity) => {
+                    Some(vec![entity])
+                }
+                Some(Value::Array(items)) => {
+                    let list: Vec<u32> = items
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            Value::Entity(entity) if script_expr::valid_entity(entity) => {
+                                Some(entity)
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    Some(list)
+                }
+                _ => None,
+            }
+        };
+        for speaker in speakers {
+            let mut choose =
+                |count| ((u128::from(self.machine.random_u64()) * count as u128) >> 64) as usize;
+            if from_death && self.machine.owner_dead {
+                if speaker == site.entity {
+                    self.world.queue_owner_death_voice(
+                        site,
+                        criterion,
+                        subject,
+                        explicit_audience.as_deref(),
+                        &mut choose,
+                    );
+                }
+            } else {
+                self.world.queue_actor_voice_with_audience(
+                    site,
+                    criterion,
+                    speaker,
+                    subject,
+                    explicit_audience.as_deref(),
+                    &mut choose,
+                );
+            }
         }
-        self.world.queue_actor_voice(site, criterion, &mut |count| {
-            ((u128::from(self.machine.random_u64()) * count as u128) >> 64) as usize
-        });
     }
 
     fn send_room_cue(
@@ -2464,12 +2679,15 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
     }
 
     pub(in crate::script_init) fn state_mut(&mut self, key: StateKey) -> Option<&mut State> {
-        self.machine
+        let state = self
+            .machine
             .snapshot
             .instances
             .get_mut(&key.instance)?
             .states
-            .get_mut(&key.raw)
+            .get_mut(&key.raw)?;
+        self.machine.snapshot_dirty = true;
+        Some(state)
     }
 
     pub(in crate::script_init) fn evaluate(
@@ -2512,6 +2730,15 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
     ) -> Option<Value> {
         match self.evaluate_with_context(site, config, watcher, initial, scalar) {
             Ok(value) => Some(value),
+            Err(script_expr::EvalError::UnavailableEntityPosition(_))
+                if site
+                    .node
+                    .and_then(|position| self.graphs.graph(site.graph)?.node(position))
+                    .is_some_and(|node| node.server_only) =>
+            {
+                self.report(site, Issue::ObservationUnavailable);
+                None
+            }
             Err(error) => {
                 self.report(site, Issue::Expression(error));
                 None
@@ -2548,8 +2775,10 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             world: self.world,
             site,
             reads: Vec::new(),
+            priority_reads: Vec::new(),
             foreign_reads: Vec::new(),
             parameters: self.parameters.as_deref(),
+            cycle_candidate: None,
             health_target_facts: self.health_context.target_facts.as_deref(),
             observed_sample: self
                 .observed_input
@@ -2563,6 +2792,7 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         };
         let result = evaluate(&mut context);
         let reads = context.reads;
+        let priority_reads = context.priority_reads;
         let foreign_reads = context.foreign_reads;
         let needs_ticks = context.read_native || context.read_clock;
         if context.untrusted_native {
@@ -2578,10 +2808,18 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
             for key in reads {
                 self.watch(key, watcher);
             }
+            for key in priority_reads {
+                self.machine.priority_watches.insert((key, watcher));
+            }
             for key in foreign_reads {
                 let watchers = self.machine.foreign_watchers.entry(key).or_default();
                 if !watchers.contains(&watcher) {
                     watchers.push(watcher);
+                    self.machine
+                        .state_foreign_watches
+                        .entry(watcher)
+                        .or_default()
+                        .push(key);
                 }
             }
             if let Some(start) = self
@@ -2611,6 +2849,11 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         let watchers = self.machine.watchers.entry(key).or_default();
         if !watchers.contains(&watcher) {
             watchers.push(watcher);
+            self.machine
+                .state_watches
+                .entry(watcher)
+                .or_default()
+                .push(key);
         }
     }
 
@@ -2673,12 +2916,15 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         {
             Arc::make_mut(sample).input = Some((key, value.clone()));
         }
-        match key {
-            VarKey::Entity(id) => self.machine.snapshot.variables.insert(id, value),
+        let prev = match key {
+            VarKey::Entity(id) => self.machine.snapshot.variables.insert(id, value.clone()),
             VarKey::Instance(instance, id) => self.machine.snapshot.instances[&instance]
                 .variables
-                .insert(id, value),
+                .insert(id, value.clone()),
         };
+        if prev.as_ref().is_none_or(|old| !same(old, &value)) {
+            self.machine.snapshot_dirty = true;
+        }
     }
 
     pub(in crate::script_init) fn notify_value(
@@ -2686,6 +2932,26 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         key: VarKey,
         old: &Value,
         source: Option<StateKey>,
+    ) -> Result<(), InitFault> {
+        self.notify_variable(key, old, source, false)
+    }
+
+    /// A priority query can change when a null-valued lock is added or removed,
+    /// even though the variable's effective value is still null.
+    pub(in crate::script_init) fn notify_priority_change(
+        &mut self,
+        key: VarKey,
+        old: &Value,
+    ) -> Result<(), InitFault> {
+        self.notify_variable(key, old, None, true)
+    }
+
+    fn notify_variable(
+        &mut self,
+        key: VarKey,
+        old: &Value,
+        source: Option<StateKey>,
+        priority_changed: bool,
     ) -> Result<(), InitFault> {
         let changed = !same(old, &self.machine.value(key, None));
         let watchers = self.machine.watchers.get(&key).cloned().unwrap_or_default();
@@ -2709,7 +2975,9 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
                         continue;
                     }
                 }
-            } else if !changed {
+            } else if !changed
+                && !(priority_changed && self.machine.priority_watches.contains(&(key, watcher)))
+            {
                 continue;
             }
             self.state_mut(watcher)
@@ -2733,96 +3001,144 @@ impl<'graph, 'world, 'machine, W: World> Vm<'graph, 'world, 'machine, W> {
         }
         self.spend("plug traversal")?;
         let mut taken = false;
-        let graph = self.graph(id);
-        for (position, input) in node.links(path) {
-            self.spend("plug target")?;
-            let Some(position) = position else {
-                // The reference treats an unresolved plug as taken.
-                taken = true;
-                continue;
-            };
-            let Some(target) = graph.node(position) else {
-                self.report(self.site(id, node), Issue::MissingNode(position));
-                taken = true;
-                continue;
-            };
-            if target.host_event_kind().is_some() || !self.observed_server_path(id, target) {
-                continue;
-            }
-            if target.is_state() {
-                if let Some(raw) = target.state {
-                    let key = StateKey { instance: id, raw };
-                    if target.class == "STU_01178155" && input == "m_inPlug" {
-                        let state = self.machine.snapshot.instances[&id]
-                            .states
-                            .entry(raw)
-                            .or_insert_with(|| State::dormant(StateKind::ActiveQuery));
-                        let output = if state.active {
-                            "m_7273C81B"
-                        } else {
-                            "m_C6F3744E"
-                        };
-                        self.follow(id, target, output, Some(key), depth + 1)?;
-                        taken = true;
-                        continue;
-                    }
-                    if target.class == "STU_7B9E8909" && input == "m_inPlug" {
-                        // The bridge consumes its input even when inactive. Only an
-                        // explicit begin request can open it.
-                        let state = self.machine.snapshot.instances[&id]
-                            .states
-                            .entry(raw)
-                            .or_insert_with(|| State::dormant(StateKind::Plain));
-                        if state.active {
-                            self.follow(id, target, "m_outPlug", Some(key), depth + 1)?;
-                        }
-                        taken = true;
-                        continue;
-                    }
-                    if graph.index == 0x0cba
-                        && target.class == "STU_5E805B5A"
-                        && input == "m_F4DD996D"
-                    {
-                        let key = StateKey { instance: id, raw };
-                        if self.state(key).is_some_and(|state| state.active) {
-                            self.select_recent_input(key, target, depth + 1)?;
-                        }
-                        taken = true;
-                        continue;
-                    }
-                    if target.class == "STUStatescriptStateAbility" && input == "m_3B7BED2E" {
-                        self.stop_ability(key, target, depth + 1)?;
-                        taken = true;
-                        continue;
-                    }
-                    let event = if input == ABORT_PLUG {
-                        Event::Abort(raw)
-                    } else if let Some(input) = &self.observed_input {
-                        Event::BeginObserved {
-                            state: raw,
-                            input: input.clone(),
-                        }
-                    } else {
-                        Event::Begin(raw)
-                    };
-                    self.post(id, event)?;
-                    taken = true;
-                }
-            } else {
-                let caller = if target.is_action() { None } else { caller };
-                let linked = if target.class == "STU_1113EBD5"
-                    && matches!((graph.index, target.pos), (0x0cc0, 7) | (0x022f, 8 | 12))
-                {
-                    self.join_inputs(id, target, (node.pos, path), caller, depth + 1)?
-                } else {
-                    self.run_node(id, target, caller, depth + 1)?
-                };
-                taken |= linked;
-            }
+        for link in node.links(path) {
+            taken |= self.route_link(id, node, (node.pos, path), link, caller, depth)?;
         }
         Ok(taken)
     }
 
+    /// Takes one decoded plug link. A target position naming a subgraph box
+    /// with recorded begin edges routes through the box (a taken edge into a
+    /// box forwards to the edge leaving it); a tag-only box keeps the loud
+    /// missing-node report, because the packer carried no routing for it and
+    /// the launch edge's meaning is not something to guess back.
+    pub(in crate::script_init) fn route_link(
+        &mut self,
+        id: u16,
+        node: &Node,
+        via: (u16, &str),
+        link: (Option<u16>, &str),
+        caller: Option<StateKey>,
+        depth: usize,
+    ) -> Result<bool, InitFault> {
+        if depth >= MAX_PLUG_DEPTH {
+            return Err(InitFault::PlugDepth);
+        }
+        self.spend("plug target")?;
+        let (position, input) = link;
+        let Some(position) = position else {
+            // The reference treats an unresolved plug as taken.
+            return Ok(true);
+        };
+        let graph = self.graph(id);
+        let Some(target) = graph.node(position) else {
+            let links = graph
+                .container(position)
+                .filter(|container| !container.links.is_empty())
+                .map(|container| container.links.clone());
+            let Some(links) = links else {
+                self.report(self.site(id, node), Issue::MissingNode(position));
+                return Ok(true);
+            };
+            let mut taken = false;
+            for forwarded in &links {
+                let Some(link) = decode_link(forwarded) else {
+                    taken = true;
+                    continue;
+                };
+                taken |= self.route_link(id, node, via, link, caller, depth + 1)?;
+            }
+            return Ok(taken);
+        };
+        if target.host_event_kind().is_some() || !self.observed_server_path(id, target) {
+            return Ok(false);
+        }
+        if target.is_state() {
+            let Some(raw) = target.state else {
+                return Ok(false);
+            };
+            let key = StateKey { instance: id, raw };
+            if target.class == "STU_01178155" && input == "m_inPlug" {
+                let state = self.machine.snapshot.instances[&id]
+                    .states
+                    .entry(raw)
+                    .or_insert_with(|| State::dormant(StateKind::ActiveQuery));
+                let output = if state.active {
+                    "m_7273C81B"
+                } else {
+                    "m_C6F3744E"
+                };
+                self.follow(id, target, output, Some(key), depth + 1)?;
+                return Ok(true);
+            }
+            if target.class == "STU_7B9E8909" && input == "m_inPlug" {
+                // The bridge consumes its input even when inactive. Only an
+                // explicit begin request can open it.
+                let state = self.machine.snapshot.instances[&id]
+                    .states
+                    .entry(raw)
+                    .or_insert_with(|| State::dormant(StateKind::Plain));
+                if state.active {
+                    self.follow(id, target, "m_outPlug", Some(key), depth + 1)?;
+                }
+                return Ok(true);
+            }
+            if graph.index == 0x0cba && target.class == "STU_5E805B5A" && input == "m_F4DD996D" {
+                if self.state(key).is_some_and(|state| state.active) {
+                    self.select_recent_input(key, target, depth + 1)?;
+                }
+                return Ok(true);
+            }
+            if target.class == "STUStatescriptStateAbility" && input == "m_3B7BED2E" {
+                self.stop_ability(key, target, depth + 1)?;
+                return Ok(true);
+            }
+            if input == "m_6647ED22" && target.class == "STU_4C96470A" {
+                if self.state(key).is_some_and(|state| state.active && !state.ending
+                    && matches!(state.kind, StateKind::PlacementSelector { confirmed: false, .. })) {
+                    self.confirm_placement_selector(key, target, depth + 1)?;
+                }
+                return Ok(true);
+            }
+            if input == "m_C721B06C" && matches!(target.class.as_str(), "STU_41484EE1" | "STU_6C7C71D8") {
+                if self.state(key).is_some_and(|state| state.active && !state.ending) {
+                    self.refresh_placement_cast(key, target)?;
+                    self.follow(id, target, "m_9B77AA38", Some(key), depth + 1)?;
+                }
+                return Ok(true);
+            }
+            let event = if input == ABORT_PLUG {
+                Event::Abort(raw)
+            } else if let Some(input) = &self.observed_input {
+                Event::BeginObserved {
+                    state: raw,
+                    input: input.clone(),
+                }
+            } else {
+                Event::Begin(raw)
+            };
+            self.post(id, event)?;
+            return Ok(true);
+        }
+        let caller = if target.is_action() { None } else { caller };
+        let linked =
+            if target.class == "STU_1113EBD5" && self.admits_join_inputs(id, graph.index, target) {
+                self.join_inputs(id, target, via, caller, depth + 1)?
+            } else {
+                self.run_node(id, target, caller, depth + 1)?
+            };
+        Ok(linked)
+    }
+
+    #[inline(never)]
+    fn admits_join_inputs(&self, id: u16, graph_index: u32, target: &Node) -> bool {
+        matches!((graph_index, target.pos), (0x0cc0, 7) | (0x022f, 8 | 12))
+            || self
+                .world
+                .admits_generic_player_runtime(self.site(id, target))
+    }
+
+    #[inline(never)]
     pub(in crate::script_init) fn join_inputs(
         &mut self,
         id: u16,

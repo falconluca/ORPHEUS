@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "case_id": "charge-and-controlled-projectiles-v1",
+  "source": {
+    "basis": "Synthetic Practice Range commands exercising retail 104319 recipient attachment, impact entities and in-flight script messages"
+  },
+  "charge": {
+    "initial_victim_distance": 3.0,
+    "victim_health": 200.0,
+    "impact_damage": 300.0,
+    "require_distinct_activations": 2
+  },
+  "barrier": {
+    "launched_entity": "0x0400000000001846",
+    "impact_entity": "0x04000000000014A1",
+    "health": 600.0,
+    "presentation_graph": 594
+  },
+  "halt": {
+    "in_flight_entity": "0x040000000000172C",
+    "radius": 4.75,
+    "pull_speed": 20.0,
+    "activation_delay_seconds": 0.4,
+    "ally_displacement_max": 0.1
+  }
+}

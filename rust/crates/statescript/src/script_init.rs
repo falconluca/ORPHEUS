@@ -14,10 +14,13 @@ use serde_json::Value as Json;
 use crate::{
     script_expr::{self, EmptyContext, EvalError, StackPriority, Variable},
     script_graph::{Body, GraphBinding, GraphStore, Node, asset_guid},
-    script_modifiers::{Modifier, ModifierKey},
+    script_modifiers::{DirectionModifier, Modifier, ModifierKey},
     script_runtime::{FRAME_MS, frame_start},
     script_wire::{Value, Variables},
 };
+
+const HIT_PRESENTATION_MESSAGE: u64 = 0x0240_0000_0000_0012;
+const ELIMINATION_PRESENTATION_MESSAGE: u64 = 0x0240_0000_0000_0093;
 
 pub const MAX_INIT_WORK: usize = 100_000;
 const MAX_PLUG_DEPTH: usize = 64;
@@ -52,6 +55,42 @@ const MOVEMENT_BOOLEAN_OUTPUTS: [&str; 12] = [
     "m_45EB431F",
     "m_BF152E27",
 ];
+
+fn has_presentation_entry(
+    graph: &crate::script_graph::Graph,
+    message: u64,
+    parameters: &[u32],
+    server_only: bool,
+) -> bool {
+    use crate::script_graph::{EntryTopic, message_parameter_id};
+
+    let mut entries = graph.entry_handlers(EntryTopic::Message(message));
+    let Some(entry) = entries.next() else {
+        return false;
+    };
+    entry.server_only == server_only
+        && !entry.client_only
+        && entries.next().is_none()
+        && entry
+            .field("m_params")
+            .and_then(Json::as_array)
+            .is_some_and(|fields| {
+                fields.len() == parameters.len()
+                    && parameters.iter().all(|key| {
+                        fields
+                            .iter()
+                            .any(|field| message_parameter_id(field) == *key)
+                    })
+            })
+}
+
+fn presentation_target_available(target: &HealthTargetFacts) -> bool {
+    target.tags.has_known_base()
+        && !matches!(
+            target.script_state,
+            crate::script_entity_state::EntityScriptState::Unavailable
+        )
+}
 
 #[derive(Clone, Debug)]
 pub struct Root {
@@ -118,8 +157,13 @@ impl Root {
 }
 
 fn public_body_roots(body: &Body) -> Result<Vec<Root>, InitFault> {
+    roots_from_bindings(&body.graphs)
+}
+
+/// Public instances use their authored component slots, including gaps.
+pub fn roots_from_bindings(bindings: &[GraphBinding]) -> Result<Vec<Root>, InitFault> {
     let mut roots = Vec::new();
-    for (offset, binding) in body.graphs.iter().enumerate() {
+    for (offset, binding) in bindings.iter().enumerate() {
         if let Some(graph) = binding.graph {
             let id = u16::try_from(offset + 1).map_err(|_| InitFault::InstanceIdExhausted)?;
             roots.push(Root::new(id, graph).with_binding(binding)?);
@@ -174,7 +218,8 @@ pub fn player_roots(body: &Body, graphs: &GraphStore) -> Result<Vec<Root>, InitF
 
 #[doc(hidden)]
 pub const OWNER_HEALTH: u32 = 253;
-const HUD_HEALTH: u32 = 1732;
+#[doc(hidden)]
+pub const HUD_HEALTH: u32 = 1732;
 #[doc(hidden)]
 pub const HUD_MAX_HEALTH: u32 = 1737;
 
@@ -185,18 +230,29 @@ pub fn player_entity_variables(body: &Body, health: f64, maximum_health: f64) ->
         .map(|weapon| Value::Bool(weapon.is_some()))
         .collect();
     let first = body.weapons.iter().position(Option::is_some).unwrap_or(0);
-    Variables::from([
+    let mut variables = Variables::from([
         (29, Value::Array(slots)),
         (16_515, Value::Integer(first as i64)),
         (OWNER_HEALTH, Value::Float(health)),
         (HUD_HEALTH, Value::Float(health)),
         (HUD_MAX_HEALTH, Value::Float(maximum_health)),
         (342, Value::Float(0.0)),
-    ])
+    ]);
+    variables.extend(
+        body.boolean_settings
+            .iter()
+            .map(|(&id, &value)| (id, Value::Bool(value))),
+    );
+    variables.extend(
+        body.numeric_settings.iter().map(|(&id, &value)| (id, Value::Float(value))),
+    );
+    variables
 }
 
 mod knockback;
 mod machine;
+mod message_state;
+pub use message_state::{PersistentMessagePolicy,PersistentMessagePriority,PersistentMessageSender,PersistentMessageToken,MAX_PERSISTENT_MESSAGE_PARAMETERS};
 mod shapes;
 #[cfg(test)]
 mod tests;
@@ -206,18 +262,22 @@ mod voice;
 mod world;
 
 pub use knockback::Knockback;
+pub use machine::component_random_at;
 pub use types::{
     AbilityCooldown, ChasePayload, Diagnostic, FrameAction, FrameCallout, InitFault, Instance,
-    Issue, NodeObservations, PendingTimer, RandomCheckpoint, ReportedShot, ShotEvent, Snapshot,
-    SpawnSearch, SpawnSearchKey, StackBinding, State, StateKind,
+    Issue, MoveOutcome, MoveToKey, NodeObservations, PendingTimer, RandomCheckpoint, ReportedShot, ShotOwnerPresentation,
+    ShotEvent, Snapshot, SpawnSearch, SpawnSearchKey, StackBinding, State, StateKind,
 };
+pub use types::{SprayAttachment, SprayPlacement, TetherConstraint};
 pub use world::{
-    AiBehaviorRequest, AiControlOverride, AiFacing, AiWeaponOverride, BeamContact, ContactTarget,
-    ContactVolume, CreationKind, EmptyWorld, EntityCreation, HealthTargetFacts, HitTags, HostEvent,
-    HostHealthContext, LandingSelection, MovementSample, NamedPoolLoss, PlayScript, Relocation,
-    RoomBodyIdentity, RoomCue, RoomCueSpeaker, RoomEntityStatus, RoomMessage, ScriptedMotion, Site,
-    SweptDisplacement, TargetTagEffect, TargetTagEffects, TargetTagSnapshot, ViewSightProfile,
-    ViewTargetQuery, World, named_pool_records,
+    AiBehaviorRequest, AiControlOverride, AiFacing, AiWeaponOverride, BeamContact, CombatModEntry,
+    ContactTarget, ContactVolume, CreationKind, DeflectState, EmptyWorld, EntityCreation,
+    CapsulePlacement, GenericBeamContact, GroundWave, HealthTargetFacts, HitTags, HookPullGeometry, HostEvent,
+    HostHealthContext, LandingSelection, MovementSample, NamedPoolLoss, PetSpawn, PlayScript,
+    Relocation, RoomBodyIdentity, RoomCue, RoomCueSpeaker, RoomEntityStatus, RoomMessage,
+    ScriptedMotion, Site, SweptDisplacement, TargetTagEffect, TargetTagEffects, TargetTagSnapshot,
+    TrackedTarget, VelocityAxis, VelocityOp, ViewSightProfile, ViewTargetQuery, World,
+    named_pool_records,
 };
 
 use machine::{Event, Machine, Startup, StateKey, VarKey};
@@ -234,6 +294,15 @@ pub struct Component {
 }
 
 impl Component {
+    /// Continue the current visual states and timers on a newly detached scene actor.
+    pub fn detached_presentation(&self, entity: u32) -> Self {
+        let mut copy = self.clone();
+        copy.machine.snapshot.entity = entity;
+        copy.machine.snapshot.frame_actions.clear();
+        copy.machine.snapshot_dirty = true;
+        copy
+    }
+
     /// Release host effects and queued work, including after a fatal VM fault.
     pub fn teardown(&mut self, world: &mut impl World) -> Result<(), InitFault> {
         let notify_observers = !self.halted;
@@ -295,7 +364,32 @@ impl Component {
             roots,
             frame,
             world,
-            (max_work, false),
+            (max_work, false, true),
+        )
+    }
+
+    /// Starts the machine under the reference component policy. `strict`
+    /// mirrors `Component.strict`: strict keeps every unresolved native and
+    /// unmodeled state class a loud report; the normal policy applies the
+    /// reference fallbacks (typed null from `default_native`, plain base
+    /// lifecycle for unmodeled classes).
+    pub fn start_with_policy(
+        graphs: Arc<GraphStore>,
+        entity: u32,
+        entity_variables: Variables,
+        roots: Vec<Root>,
+        frame: u32,
+        world: &mut impl World,
+        (max_work, strict): (usize, bool),
+    ) -> Result<Self, InitFault> {
+        Self::start_with_options(
+            graphs,
+            entity,
+            entity_variables,
+            roots,
+            frame,
+            world,
+            (max_work, false, strict),
         )
     }
 
@@ -315,7 +409,27 @@ impl Component {
             roots,
             frame,
             world,
-            (max_work, true),
+            (max_work, true, true),
+        )
+    }
+
+    pub fn start_with_public_schema_policy(
+        graphs: Arc<GraphStore>,
+        entity: u32,
+        entity_variables: Variables,
+        roots: Vec<Root>,
+        frame: u32,
+        world: &mut impl World,
+        (max_work, strict): (usize, bool),
+    ) -> Result<Self, InitFault> {
+        Self::start_with_options(
+            graphs,
+            entity,
+            entity_variables,
+            roots,
+            frame,
+            world,
+            (max_work, true, strict),
         )
     }
 
@@ -326,10 +440,12 @@ impl Component {
         roots: Vec<Root>,
         frame: u32,
         world: &mut impl World,
-        (max_work, public_schemas): (usize, bool),
+        (max_work, public_schemas, strict): (usize, bool, bool),
     ) -> Result<Self, InitFault> {
         let mut machine = Machine::new(entity, entity_variables, frame, max_work)?;
         machine.public_schemas = public_schemas;
+        machine.strict = strict;
+        machine.snapshot.strict = strict;
         Vm::new(&graphs, world, &mut machine).start(roots)?;
         machine.capture_outputs();
         Ok(Self {
@@ -413,6 +529,43 @@ impl Component {
         Ok(())
     }
 
+    /// Report the outcome of an in-flight owner move request to its state.
+    /// The state clears the request at delivery, so only the first report
+    /// for an activation reaches the graph. Results for exited or replaced
+    /// activations are discarded without an error.
+    pub fn queue_move_result(
+        &mut self,
+        frame: u32,
+        key: MoveToKey,
+        outcome: MoveOutcome,
+    ) -> Result<(), InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        let active = self
+            .machine
+            .snapshot
+            .instances
+            .get(&key.instance)
+            .and_then(|instance| instance.states.get(&key.raw))
+            .is_some_and(|state| state.accepts_move_result(key));
+        if !active || self.machine.owner_dead {
+            return Ok(());
+        }
+        // Settle current-frame input and scope cancellation before delivery.
+        let due_ms = frame_start(frame) + FRAME_MS - 1;
+        if due_ms < self.machine.now_ms {
+            return Err(InitFault::FrameOrder {
+                frame,
+                now_ms: self.machine.now_ms,
+            });
+        }
+        self.machine
+            .queues
+            .push(key.instance, due_ms, Event::MoveResult { key, outcome })?;
+        Ok(())
+    }
+
     /// Consume reports only after the body graph path is ready for authority.
     pub fn take_shots(&mut self) -> Option<Vec<ShotEvent>> {
         Some(
@@ -426,6 +579,25 @@ impl Component {
     pub fn take_reported_shots(&mut self) -> Option<Vec<ReportedShot>> {
         let shots = std::mem::take(&mut self.machine.shots);
         self.snapshot()?.initialization_complete().then_some(shots)
+    }
+
+    /// Drain verified weapon reports from independently hosted body roots. A
+    /// diagnostic in a sibling utility root must not veto a firing root whose
+    /// observer is already receiving the volley. Child roots need their host.
+    pub fn take_reported_root_shots(&mut self) -> Vec<ReportedShot> {
+        let mut shots = std::mem::take(&mut self.machine.shots);
+        let Some(snapshot) = self.snapshot() else {
+            return Vec::new();
+        };
+        shots.retain(|shot| {
+            let instance = shot.event.instance;
+            snapshot.instances.get(&instance).is_some_and(|root| {
+                root.parent.is_none() && !root.is_server_only() && root.graph == shot.event.graph
+            }) && !snapshot.diagnostics.iter().any(|diagnostic| {
+                diagnostic.site.instance == instance && diagnostic.issue != Issue::ObservationUnavailable
+            })
+        });
+        shots
     }
 
     pub fn shot_node(&self, shot: &ShotEvent) -> Option<&Node> {
@@ -482,7 +654,9 @@ impl Component {
                 node: Some(node.pos),
             },
             reads: Vec::new(),
+            priority_reads: Vec::new(),
             foreign_reads: Vec::new(),
+            cycle_candidate: None,
             parameters: None,
             health_target_facts: None,
             observed_sample: None,
@@ -504,6 +678,17 @@ impl Component {
             self.machine
                 .allows_stack(VarKey::Entity(id), priority, None)
         })
+    }
+
+    /// Publish authoritative totals after the host settles a health-pool change.
+    pub fn sync_body_health(&mut self, world: &mut impl World) -> Result<(), InitFault> {
+        let site = Site {
+            entity: self.machine.snapshot.entity,
+            instance: 0,
+            graph: 0,
+            node: None,
+        };
+        self.run(world, |vm| vm.publish_health_totals(site))
     }
 
     pub fn set_entity_variable(
@@ -562,6 +747,42 @@ impl Component {
             .then(|| self.machine.movement_modifiers.clone()))
     }
 
+    /// Read only controls already published by live movement states. Hosts
+    /// that isolate a private script diagnostic can keep consuming these
+    /// outputs and their retirement without hiding that diagnostic. A halted
+    /// component still supplies no movement controls.
+    pub fn published_movement_modifiers(&self) -> Option<&BTreeMap<ModifierKey, Modifier>> {
+        (!self.halted).then_some(&self.machine.movement_modifiers)
+    }
+
+    /// Read active channel-2 `MOVE_DIRECTION` vector modifiers published by
+    /// `STU_316CFEF2` states (e.g. Doomfist Rocket Punch `0x0D06:76`).
+    pub fn direction_modifiers(&self) -> Option<&BTreeMap<ModifierKey, DirectionModifier>> {
+        (!self.halted && self.machine.snapshot.initialization_complete())
+            .then_some(&self.machine.direction_modifiers)
+    }
+
+    /// Read the tether belonging to a live ticking state of this body.
+    pub fn active_tether(&self) -> Option<TetherConstraint> {
+        let snapshot = self.snapshot()?;
+        self.machine.ticking.iter().find_map(|(instance, ticks)| {
+            let states = &snapshot.instances.get(instance)?.states;
+            ticks
+                .keys()
+                .filter_map(|raw| states.get(raw))
+                .find_map(State::tether)
+        })
+    }
+
+    /// Return the active complete inline `STUCharacterMoverComponent` override
+    /// (e.g. Wrecking Ball Roll form `STU_ED2B22BD`) when exactly one is active.
+    pub fn active_mover_override(&self) -> Option<crate::script_modifiers::MoverProfile> {
+        if self.halted || self.machine.mover_overrides.len() != 1 {
+            return None;
+        }
+        self.machine.mover_overrides.values().next().copied()
+    }
+
     /// Queue the authored entries of one instance at the current clock.
     pub fn queue_message(
         &mut self,
@@ -600,6 +821,139 @@ impl Component {
                 ..HostHealthContext::default()
             },
         )
+    }
+
+    /// Route a confirmed impact to the active native hit-presentation entry.
+    pub fn queue_authored_hit_feedback(
+        &mut self,
+        event: HostEvent,
+        context: &HostHealthContext,
+        variant: f32,
+    ) -> Result<usize, InitFault> {
+        let HostEvent::HealthApplied {
+            source,
+            target,
+            delta,
+            hit_tags,
+            ..
+        } = event;
+        let Some((tags, critical, target_facts)) = hit_tags
+            .zip(context.critical_hit)
+            .zip(context.target_facts.as_ref())
+            .map(|((tags, critical), facts)| (tags, critical, facts))
+        else {
+            return Ok(0);
+        };
+        let owner = self.machine.snapshot.entity;
+        let damage = -(delta as f32);
+        if source != Some(owner)
+            || target == owner
+            || target_facts.target != target
+            || !presentation_target_available(target_facts)
+            || !damage.is_finite()
+            || damage <= 0.0
+            || !variant.is_finite()
+            || variant < 0.0
+        {
+            return Ok(0);
+        }
+
+        let Some(instance) = self.combat_presentation_instance(false) else {
+            return Ok(0);
+        };
+        self.queue_settled_damage_message(
+            instance,
+            HIT_PRESENTATION_MESSAGE,
+            Variables::from([
+                (0x13, Value::Float(f64::from(damage))),
+                (0x15, Value::Entity(target)),
+                (
+                    0x3d,
+                    Value::Array(tags.as_slice().iter().copied().map(Value::Asset).collect()),
+                ),
+                (0x95, Value::Bool(critical)),
+                (0x724, Value::Float(f64::from(variant))),
+            ]),
+            Arc::clone(target_facts),
+        )
+    }
+
+    /// Route credited elimination presentation to the active shared combat receiver.
+    pub fn queue_authored_elimination_feedback(
+        &mut self,
+        target: Arc<HealthTargetFacts>,
+        final_blow: bool,
+    ) -> Result<usize, InitFault> {
+        if target.target == self.machine.snapshot.entity || !presentation_target_available(&target)
+        {
+            return Ok(0);
+        }
+        let Some(instance) = self.combat_presentation_instance(true) else {
+            return Ok(0);
+        };
+        self.queue_settled_damage_message(
+            instance,
+            ELIMINATION_PRESENTATION_MESSAGE,
+            Variables::from([
+                (0x15, Value::Entity(target.target)),
+                (0x91, Value::Bool(final_blow)),
+            ]),
+            target,
+        )
+    }
+
+    /// Deliver a room-confirmed elimination to local consumers whose declared
+    /// parameters are fully authenticated by this event. Gameplay and presentation
+    /// share the native message and its sampled target facts after death.
+    pub fn queue_authored_elimination_event(
+        &mut self,
+        target: Arc<HealthTargetFacts>,
+        final_blow: bool,
+    ) -> Result<usize, InitFault> {
+        if self.halted { return Err(InitFault::Halted); }
+        if target.target == self.machine.snapshot.entity
+            || !script_expr::valid_entity(target.target)
+            || !presentation_target_available(&target)
+        { return Ok(0); }
+        self.machine.queue_confirmed_elimination_entries(
+            &self.graphs,
+            Variables::from([
+                (0x15, Value::Entity(target.target)),
+                (0x91, Value::Bool(final_blow)),
+            ]),
+            HostHealthContext { target_facts: Some(target), ..HostHealthContext::default() },
+        )
+    }
+
+    fn combat_presentation_instance(&self, require_elimination: bool) -> Option<u16> {
+        let mut receivers = self
+            .machine
+            .snapshot
+            .instances
+            .iter()
+            .filter_map(|(&id, instance)| {
+                if instance.is_server_only() {
+                    return None;
+                }
+                let graph = self.graphs.graph(instance.graph)?;
+                // Other elimination consumers bind different data or drive gameplay.
+                // Identify the shared presenter by the contracts on the same graph.
+                (has_presentation_entry(
+                    graph,
+                    HIT_PRESENTATION_MESSAGE,
+                    &[0x13, 0x15, 0x3d, 0x95, 0x724],
+                    true,
+                ) && (!require_elimination
+                    || has_presentation_entry(
+                        graph,
+                        ELIMINATION_PRESENTATION_MESSAGE,
+                        &[0x15, 0x91],
+                        false,
+                    )))
+                .then_some(id)
+            });
+        let instance = receivers.next()?;
+        receivers.next().is_none().then_some(instance)
     }
 
     pub fn queue_frame_message(
@@ -708,6 +1062,37 @@ impl Component {
         };
         self.machine
             .queue_room_entries_from(&self.graphs, sender, message, due_ms)
+    }
+
+    /// Schedule an entity-directed message emitted by another authored VM.
+    ///
+    /// The room host must authenticate both body generations before calling this
+    /// API. Ordinary authored entries are eligible; the separately subscribed
+    /// room-message route keeps its stricter admission rules.
+    pub fn queue_authored_entity_message_from(
+        &mut self,
+        sender: u32,
+        message: RoomMessage,
+    ) -> Result<usize, InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        if self.machine.owner_dead
+            || !script_expr::valid_entity(sender)
+            || sender == self.machine.snapshot.entity
+            || !message.is_valid()
+        {
+            return Ok(0);
+        }
+        let Some(due_ms) = self.next_vm_frame_ms() else {
+            return Ok(0);
+        };
+        self.machine.queue_authored_entity_entries_from(
+            &self.graphs,
+            sender,
+            message,
+            due_ms,
+        )
     }
 
     /// Notify explicitly subscribed server graphs at the next receiver VM frame.
@@ -842,49 +1227,158 @@ impl Component {
         })
     }
 
+    /// Receive a remote actor's authored PlayScript. Keep the original component
+    /// usable if the receiving graph cannot initialize on this body's host.
+    pub fn receive_room_play_script(
+        &mut self,
+        caller: Site,
+        request: &PlayScript,
+        world: &mut impl World,
+    ) -> Result<(), InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        let mut candidate = self.clone();
+        candidate.receive_play_script(caller, request, world)?;
+        self.commit_status_change(candidate, request.graph)
+    }
+
+    /// Mount an authored effect on its recipient. Deliver the native application
+    /// message only to this instance, with the applying actor as its sender.
+    pub fn attach_status_script(
+        &mut self,
+        graph: u32,
+        source: u32,
+        parameters: Variables,
+        world: &mut impl World,
+    ) -> Result<u16, InitFault> {
+        if self.graphs.graph(graph).is_none() {
+            return Err(InitFault::MissingPlayerGraph(graph));
+        }
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        let mut candidate = self.clone();
+        let id = candidate.machine.next_instance_id(false)?;
+        candidate.run(world, |vm| {
+            let variables = Variables::from([(SCRIPT_SOURCE, Value::Entity(source))]);
+            vm.create(
+                id,
+                graph,
+                None,
+                variables,
+                Startup::Ordinary,
+                types::InstanceScope::Projected,
+            )?;
+            vm.machine.status_origins.insert(id, [(id, graph)].into());
+            vm.machine.queue_entries_from(
+                vm.graphs,
+                Some(id),
+                Some(source),
+                0x0240_0000_0000_000f,
+                parameters,
+                vm.machine.now_ms,
+            )?;
+            vm.run()
+        })?;
+        self.commit_status_change(candidate, graph)?;
+        Ok(id)
+    }
+
+    /// Mount a lifetime-bound target subscript and deliver its authored start
+    /// entry. A graph reference uses PlayScript startup, whereas a status asset
+    /// uses the application message sent by `attach_status_script`.
+    pub fn attach_target_subscript(
+        &mut self,
+        graph: u32,
+        source: u32,
+        parameters: &[(u64, Value)],
+        world: &mut impl World,
+    ) -> Result<u16, InitFault> {
+        if self.graphs.graph(graph).is_none() {
+            return Err(InitFault::MissingPlayerGraph(graph));
+        }
+        if self.halted { return Err(InitFault::Halted); }
+        let mut candidate = self.clone();
+        let id = candidate.machine.next_instance_id(false)?;
+        candidate.run(world, |vm| {
+            vm.create(id, graph, None,
+                Variables::from([(SCRIPT_SOURCE, Value::Entity(source))]),
+                Startup::Ordinary, types::InstanceScope::Projected)?;
+            vm.machine.status_origins.insert(id, [(id, graph)].into());
+            vm.queue_script_start(id, graph, source, parameters)?;
+            vm.run()
+        })?;
+        self.commit_status_change(candidate, graph)?;
+        Ok(id)
+    }
+
+    fn commit_status_change(&mut self, candidate: Self, graph: u32) -> Result<(), InitFault> {
+        if let Some(diagnostic) = candidate.machine.snapshot.diagnostics.iter().find(|d| {
+            d.issue != Issue::ObservationUnavailable
+                && !self.machine.snapshot.diagnostics.contains(d)
+        }) {
+            return Err(InitFault::StatusScript {
+                graph,
+                diagnostic: Box::new(diagnostic.clone()),
+            });
+        }
+        *self = candidate;
+        Ok(())
+    }
+
+    pub fn detach_status_script(
+        &mut self,
+        id: u16,
+        graph: u32,
+        world: &mut impl World,
+    ) -> Result<(), InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        let application = (id, graph);
+        if !self
+            .machine
+            .status_origins
+            .values()
+            .any(|owners| owners.contains(&application))
+        {
+            return Ok(());
+        }
+        let mut candidate = self.clone();
+        candidate.run(world, |vm| {
+            let expired: Vec<_> = vm
+                .machine
+                .status_origins
+                .iter_mut()
+                .filter_map(|(&instance, owners)| {
+                    (owners.remove(&application) && owners.is_empty()).then_some(instance)
+                })
+                .collect();
+            for instance in expired {
+                vm.destroy(instance)?;
+            }
+            vm.run()
+        })?;
+        self.commit_status_change(candidate, graph)
+    }
+
     pub fn attach_witch_staff(
         &mut self,
         source: u32,
         amount: f64,
         world: &mut impl World,
     ) -> Result<u16, InitFault> {
-        let id = self.machine.next_instance_id(false)?;
-        self.run(world, |vm| {
-            let variables = Variables::from([(SCRIPT_SOURCE, Value::Entity(source))]);
-            vm.create(
-                id,
-                0x0079,
-                None,
-                variables,
-                Startup::Ordinary,
-                types::InstanceScope::Projected,
-            )?;
-            vm.machine.queue_entries_from(
-                vm.graphs,
-                Some(id),
-                Some(source),
-                0x0240_0000_0000_000f,
-                Variables::from([(42, Value::Float(amount))]),
-                vm.machine.now_ms,
-            )?;
-            vm.run()
-        })?;
-        Ok(id)
+        self.attach_status_script(
+            0x0079,
+            source,
+            Variables::from([(42, Value::Float(amount))]),
+            world,
+        )
     }
 
     pub fn detach_witch_staff(&mut self, id: u16, world: &mut impl World) -> Result<(), InitFault> {
-        self.run(world, |vm| {
-            if vm
-                .machine
-                .snapshot
-                .instances
-                .get(&id)
-                .is_some_and(|instance| instance.graph == 0x0079)
-            {
-                vm.destroy(id)?;
-            }
-            vm.run()
-        })
+        self.detach_status_script(id, 0x0079, world)
     }
 
     /// Submit the common body death event with its authored parameter types.
@@ -895,18 +1389,78 @@ impl Component {
         loadout: Option<u64>,
         frame: Option<u32>,
     ) -> Result<usize, InitFault> {
-        const DIED: u64 = 0x0240_0000_0000_003e;
+        self.queue_body_death_with_tags(killer, critical, loadout, HitTags::EMPTY, frame)
+    }
+
+    /// Body death subscribers bind the killing hit's identifier list from parameter 003D.
+    pub fn queue_body_death_with_tags(
+        &mut self,
+        killer: u32,
+        critical: bool,
+        loadout: Option<u64>,
+        tags: HitTags,
+        frame: Option<u32>,
+    ) -> Result<usize, InitFault> {
+        self.queue_body_death_with_sources(killer, critical, loadout, tags, &[], frame)
+    }
+
+    /// Preserve outgoing-modifier credit independently from the killing weapon.
+    pub fn queue_body_death_with_sources(
+        &mut self,
+        killer: u32,
+        critical: bool,
+        loadout: Option<u64>,
+        tags: HitTags,
+        sources: &[u32],
+        frame: Option<u32>,
+    ) -> Result<usize, InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        let mut credited = Vec::new();
+        for &source in sources.iter().take(8) {
+            if script_expr::valid_entity(source) && source != killer && !credited.contains(&source) {
+                credited.push(source);
+            }
+        }
         let parameters = Variables::from([
             (0x12, Value::Entity(killer)),
+            (
+                0x3d,
+                Value::Array(tags.as_slice().iter().copied().map(Value::Asset).collect()),
+            ),
             (0x95, Value::Bool(critical)),
             (0x3e6, loadout.map_or(Value::Null, Value::Asset)),
-            (0x3e7, Value::Array(Vec::new())),
+            (0x3e7, Value::Array(credited.into_iter().map(Value::Entity).collect())),
         ]);
-        if let Some(frame) = frame.filter(|&frame| frame_start(frame) >= self.machine.now_ms) {
-            self.queue_frame_message_from(frame, killer, DIED, parameters)
-        } else {
-            self.queue_entity_message_from(killer, DIED, parameters)
+        let due_ms = frame
+            .map(frame_start)
+            .unwrap_or_default()
+            .max(self.machine.now_ms);
+        self.machine
+            .queue_body_death_entries(&self.graphs, killer, parameters, due_ms)
+    }
+
+    /// Queue an authenticated client report for an instance on this body.
+    pub fn queue_local_instance_message(
+        &mut self,
+        instance: u16,
+        message: RoomMessage,
+    ) -> Result<usize, InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
         }
+        if !message.is_valid() {
+            return Ok(0);
+        }
+        self.machine.queue_entries_from(
+            &self.graphs,
+            Some(instance),
+            Some(self.machine.snapshot.entity),
+            message.id,
+            message.parameters,
+            self.machine.now_ms,
+        )
     }
 
     pub fn queue_entity_message(
@@ -946,6 +1500,24 @@ impl Component {
             parameters,
             self.machine.now_ms,
         )
+    }
+
+    /// Deliver a local input message using the view of its originating command.
+    pub fn queue_command_message(
+        &mut self,
+        message: RoomMessage,
+        command_frame: Option<u32>,
+        earliest_frame: u32,
+    ) -> Result<usize, InitFault> {
+        if self.halted {
+            return Err(InitFault::Halted);
+        }
+        if !message.is_valid() {
+            return Ok(0);
+        }
+        let due_ms = self.machine.now_ms.max(frame_start(earliest_frame));
+        self.machine
+            .queue_command_entries(&self.graphs, message, command_frame, due_ms)
     }
 
     pub fn queue_entity_frame_message(
@@ -1096,6 +1668,9 @@ impl Component {
     }
 
     pub fn set_owner_dead(&mut self, dead: bool) {
+        if self.machine.owner_dead && !dead {
+            self.machine.life_generation = self.machine.life_generation.wrapping_add(1);
+        }
         self.machine.logical_buttons_need_resync |= dead && !self.machine.owner_dead;
         self.machine.owner_dead = dead;
     }
@@ -1114,6 +1689,48 @@ impl Component {
 
     pub fn command_buttons(&self) -> u32 {
         self.machine.command_buttons
+    }
+
+    pub fn set_cooldown_scale(&mut self, scale: f64) {
+        if scale.is_finite() && scale > 0.0 {
+            self.machine.cooldown_scale = scale.clamp(0.05, 10.0);
+        }
+    }
+
+    /// Immediately completes all active ability cooldown timers on this entity.
+    pub fn reset_all_cooldowns(&mut self, world: &mut impl World) -> Result<usize, InitFault> {
+        let mut reset = 0usize;
+        self.run(world, |vm| {
+            let keys: Vec<StateKey> = vm
+                .machine
+                .snapshot
+                .instances
+                .iter()
+                .flat_map(|(&instance, inst)| {
+                    inst.states.iter().filter_map(move |(&raw, state)| {
+                        (state.active && state.ability_cooldown.is_some())
+                            .then_some(StateKey { instance, raw })
+                    })
+                })
+                .collect();
+            let now_ms = vm.machine.now_ms;
+            for key in keys {
+                if let Some(target) = vm.state(key).and_then(|state| state.linked_variable) {
+                    // A reset changes the live value, not the ability's lifetime.
+                    // Writing through its slot also cancels the old expiry and
+                    // preserves the link that re-arms the next authored cooldown.
+                    vm.write(target, Value::Float(0.0))?;
+                } else if let Some(cd) = vm.state_mut(key)
+                    .and_then(|state| state.ability_cooldown.as_mut()) {
+                    cd.current = 0.0;
+                    cd.last_ms = now_ms;
+                    vm.machine.snapshot_dirty = true;
+                }
+                reset += 1;
+            }
+            vm.run()
+        })?;
+        Ok(reset)
     }
 
     fn advance(

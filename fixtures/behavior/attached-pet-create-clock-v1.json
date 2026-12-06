@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "case_id": "attached-pet-create-clock-v1",
+  "build": 104319,
+  "scenario": "Initial, retransmitted and late-join attached pet Creates date embedded movement on each outgoing room packet; retain parent, matrix index and relative pose.",
+  "reference": "Independent Python world.py and native-order test_game_world.py reader at local reference9aa090251a41; synthetic content only.",
+  "input": {
+    "definition": "0x0400000000007101",
+    "owner": 2684354817,
+    "entity": 3221778689,
+    "team": 1,
+    "position": [
+      10.0,
+      20.0,
+      30.0
+    ],
+    "yaw": 32768,
+    "offset": [
+      -0.375,
+      1.25,
+      0.875
+    ],
+    "spawn_tick": 5000,
+    "cases": [
+      {
+        "packet_tick": 5000,
+        "frame_hex": "112710710250c003e2100096d62330200e1c0000807d0100407f0000c07e0000000000000000000000000000007f0000007f0000007f0000007fc81dfbff3f004840ffff04280048c001000006040080020000000000",
+        "decoded": {
+          "frame": 5000,
+          "parent": 2684354817,
+          "matrix_index": 0,
+          "position": [
+            -0.375,
+            1.25,
+            0.875
+          ],
+          "flags": 14
+        }
+      },
+      {
+        "packet_tick": 5004,
+        "frame_hex": "192790710250c003e2100096d62330200e1c0000807d0100407f0000c07e0000000000000000000000000000007f0000007f0000007f0000007fc81cfbff3f004840ffff04280048c001000006040080020000000000",
+        "decoded": {
+          "frame": 5004,
+          "parent": 2684354817,
+          "matrix_index": 0,
+          "position": [
+            -0.375,
+            1.25,
+            0.875
+          ],
+          "flags": 14
+        }
+      },
+      {
+        "packet_tick": 10110,
+        "frame_hex": "fd4ed0ef0450c003e2100096d62330200e1c0000807d0100407f0000c07e0000000000000000000000000000007f0000007f0000007f0000007f4820f6ff3f004840ffff04280048c001000006040080020000000000",
+        "decoded": {
+          "frame": 10110,
+          "parent": 2684354817,
+          "matrix_index": 0,
+          "position": [
+            -0.375,
+            1.25,
+            0.875
+          ],
+          "flags": 14
+        }
+      }
+    ]
+  }
+}

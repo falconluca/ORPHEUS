@@ -5,7 +5,7 @@ use crate::{
     contact_world::ContactWorld,
     game_clock::FIRST_TICK,
     game_content::GameMap,
-    game_heroes::SOLDIER,
+    game_heroes::{CASSIDY, SOLDIER},
     game_instance::RETAIL_QUANTA,
     game_parameters::{CLIENT_GAME_MESSAGE, PICK_HERO},
     jam_codec::{Fields, Value},
@@ -23,17 +23,39 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod capture;
+mod control;
 mod npc_chunk_delivery;
+mod overtime;
 pub(crate) mod owner_effects;
 mod owner_fault_shields;
 mod owner_model;
+mod owner_reselection;
+mod owner_startup_health;
 mod owner_swept_motion;
 mod owner_synchronous_fault;
+mod owner_walk;
+mod payload;
 mod player_respawn;
 pub(crate) mod practice_observation;
 mod wheel_input;
 
 fn pick_hero(entity: u32, hero: u64) -> Message {
+    let mut parameters = vec![0, 0, 0, 0, 1, 0xc1, 0x5d, 0x40, 0x0a, 0x0c, 1, 0xff, 4];
+    parameters.extend_from_slice(&hero.to_le_bytes());
+    parameters.extend_from_slice(&[0; 8]);
+    picker_message(entity, PICK_HERO, parameters)
+}
+
+pub(crate) fn picker_open_parameters(entity: u32) -> Vec<u8> {
+    // 104319 OpenOrClose parameter 05A2, followed by the two entity handles.
+    let mut parameters = vec![1, 0xc3, 0xa2, 5, 1, 1];
+    parameters.extend_from_slice(&entity.to_le_bytes());
+    parameters.extend_from_slice(&entity.to_le_bytes());
+    parameters
+}
+
+fn picker_message(entity: u32, guid: u64, parameters: Vec<u8>) -> Message {
     Message {
         id: CLIENT_GAME_MESSAGE,
         fields: Fields::from([
@@ -41,8 +63,8 @@ fn pick_hero(entity: u32, hero: u64) -> Message {
                 0x78,
                 Value::Struct(Fields::from([(0, Value::Unsigned(u64::from(entity)))])),
             ),
-            (0x80, Value::Blob(hero.to_le_bytes().to_vec())),
-            (0xa8, Value::Unsigned(PICK_HERO)),
+            (0x80, Value::Blob(parameters)),
+            (0xa8, Value::Unsigned(guid)),
             (0xb0, Value::Signed(3)),
         ]),
     }
@@ -86,6 +108,7 @@ fn bot_health_replaces_stale_packets_and_respawn_keeps_creation_order() {
         world.acknowledge(
             DeliveryReport {
                 requeued_reliable: 0,
+                owner_correction: None,
                 packets: vec![PacketDelivery {
                     sequence: 0,
                     arrived,
@@ -127,6 +150,7 @@ fn bot_health_replaces_stale_packets_and_respawn_keeps_creation_order() {
     world.replace_bot(BotReplacement {
         retired: old,
         created: create(new),
+        waits_for_presentation: false,
     });
     assert!(!world.identity_ready(old));
     let ready = world.ready();
@@ -420,7 +444,8 @@ fn bot_practice_nameplates_wait_for_mode_and_body_acknowledgments() {
     assert!(live_base.has_graph(0x0c18));
     assert!(!live_base.has_graph(0x0d24));
 
-    // Once mode_ready() flips true, live bot receives 0x0D24 via observer delta.
+    // Once mode_ready() flips true, a live bot can stage the introduction.
+    // Death before transmission supersedes that pending projection.
     let mode_chunk = world.mode.full(&crate::bits::BitWriter::new()).unwrap();
     assert!(world.mode.arrived(mode_chunk.last));
     assert!(world.mode_ready());
@@ -435,10 +460,24 @@ fn bot_practice_nameplates_wait_for_mode_and_body_acknowledgments() {
         )
         .unwrap();
     let live_delta_record = world.ready()[0].tracked();
-    world.sent(&eligible(&world));
-    world.acknowledge(outcome(live_delta_record, true), Duration::ZERO);
+    world
+        .present_scene_script_with_dead(
+            SceneProjection {
+                snapshot: &live,
+                encoder: SnapshotEncoder::new(&graphs, &codecs),
+            },
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        world
+            .ready()
+            .iter()
+            .any(|record| Arc::ptr_eq(&live_delta_record, &record.tracked())),
+        expected("unsent_introduction_remains_queued_after_death")
+    );
     let (_, live_after) = world.scene_views[&live_entity].base().unwrap();
-    assert!(live_after.has_graph(0x0d24));
+    assert!(!live_after.has_graph(0x0d24));
 
     // Mode was ready before this bot's first script frame. Its parent still
     // needs an ACK before the nameplate can use that baseline.
@@ -502,6 +541,28 @@ fn bot_practice_nameplates_wait_for_mode_and_body_acknowledgments() {
     assert_eq!(
         caught_up.entity_variables().contains_key(&unrelated),
         expected("following_delta_has_concurrent_entity_variable")
+    );
+
+    world
+        .present_scene_script_with_dead(
+            SceneProjection {
+                snapshot: &later_live,
+                encoder: SnapshotEncoder::new(&graphs, &codecs),
+            },
+            true,
+        )
+        .unwrap();
+    let retirement = world.ready()[0].tracked();
+    world.sent(&eligible(&world));
+    world.acknowledge(outcome(Arc::clone(&retirement), false), Duration::ZERO);
+    assert!(Arc::ptr_eq(&retirement, &world.ready()[0].tracked()));
+    world.sent(&eligible(&world));
+    world.acknowledge(outcome(retirement, true), Duration::ZERO);
+    let (_, corpse) = world.scene_views[&later_live_entity].base().unwrap();
+    assert!(corpse.has_graph(0x0c18));
+    assert_eq!(
+        corpse.has_graph(0x0d24),
+        expected("acknowledged_nameplate_survives_death_delta")
     );
 
     // An already-dead bot without a prior 0x0D24 never gets one even after mode_ready().
@@ -833,7 +894,7 @@ fn queued_player_requests_ignore_invalid_input_but_propagate_replacement_failure
         pick_hero(owner + 1, SOLDIER),
         pick_hero(owner, 0),
     ] {
-        world.queue_game_message(FIRST_TICK, Duration::ZERO, message);
+        world.queue_game_message(scene.heroes(), FIRST_TICK, Duration::ZERO, message);
     }
     world.queue_skin(SOLDIER, FIRST_TICK, Duration::ZERO);
     assert_eq!(
@@ -845,14 +906,24 @@ fn queued_player_requests_ignore_invalid_input_but_propagate_replacement_failure
     assert!(world.body.is_none());
 
     world.generation = u64::MAX;
-    world.queue_game_message(FIRST_TICK, Duration::ZERO, pick_hero(owner, SOLDIER));
+    world.queue_game_message(
+        scene.heroes(),
+        FIRST_TICK,
+        Duration::ZERO,
+        pick_hero(owner, SOLDIER),
+    );
     let error = world
         .advance_input(&mut scene, &viewer, RETAIL_QUANTA, 16)
         .unwrap_err();
     assert_eq!(error.to_string(), "player body lifetime exhausted");
     assert!(world.body.is_none());
     world.generation = 0;
-    world.queue_game_message(FIRST_TICK, Duration::ZERO, pick_hero(owner, SOLDIER));
+    world.queue_game_message(
+        scene.heroes(),
+        FIRST_TICK,
+        Duration::ZERO,
+        pick_hero(owner, SOLDIER),
+    );
     assert_eq!(
         world
             .advance_input(&mut scene, &viewer, RETAIL_QUANTA, 16)
@@ -972,7 +1043,7 @@ fn native_world_resumes_a_gap_before_switching_the_body_and_acknowledging_input(
         .simulation_mut()
         .prepare_spatial_frame(FIRST_TICK + 3)
         .unwrap();
-    world.queue_game_message(FIRST_TICK + 3, Duration::ZERO, switch);
+    world.queue_game_message(scene.heroes(), FIRST_TICK + 3, Duration::ZERO, switch);
     world.queue_commands(FIRST_TICK + 3, &[gap, later]);
 
     for turn in 1..=4 {
@@ -1090,7 +1161,12 @@ fn prepared_practice_catalog_exercises_transactional_owner_admission() {
             world.controller.command_frame(),
         );
         let queued = world.queued.len();
-        world.queue_game_message(tick, Duration::ZERO, pick_hero(OWNER, hero.guid));
+        world.queue_game_message(
+            scene.heroes(),
+            tick,
+            Duration::ZERO,
+            pick_hero(OWNER, hero.guid),
+        );
         assert_eq!(
             world
                 .advance_input(&mut scene, &viewer, RETAIL_QUANTA, 16)
@@ -1195,6 +1271,7 @@ fn record(entity: u32, delivery: Delivery) -> Record {
 fn outcome(record: Arc<Record>, arrived: bool) -> DeliveryReport<Arc<Record>> {
     DeliveryReport {
         requeued_reliable: 0,
+        owner_correction: None,
         packets: vec![PacketDelivery {
             sequence: 0,
             arrived,
@@ -1212,7 +1289,7 @@ struct SyntheticOwner {
     snapshot_override: Option<Snapshot>,
     graphs: Arc<GraphStore>,
     codecs: CodecTable,
-    modifiers: BTreeMap<ModifierKey, Modifier>,
+    modifiers: Option<BTreeMap<ModifierKey, Modifier>>,
     failed: Arc<AtomicBool>,
     health_update: Arc<Mutex<Option<WorldComponent>>>,
     vitals: Option<crate::vitals::Vitals>,
@@ -1221,13 +1298,61 @@ struct SyntheticOwner {
     received_room_messages: Arc<Mutex<Vec<(u32, crate::script_init::RoomMessage)>>>,
     script_requests: crate::game_combat::RoomScriptRequests,
     authored_facing: Arc<Mutex<Option<[i32; 2]>>>,
+    move_request: Option<([f64; 3], f64)>,
+    ball_roll_speed: Option<f64>,
     queued_hitscan: Option<PosedHitscan>,
     hitscan_fault: Option<(u32, PosedHitscan)>,
 }
 
 impl OwnerBodyRuntime for SyntheticOwner {
+    fn begin_state(
+        &mut self,
+        _instance: u16,
+        _raw: u16,
+    ) -> Result<(), crate::script_init::InitFault> {
+        // This probe runtime carries no state table; a lifecycle begin is
+        // a loud error rather than a silent no-op.
+        Err(crate::script_init::InitFault::InvalidRoot(_instance))
+    }
+
+    fn receive_applied_damage(&mut self, _: crate::game_combat::AppliedDamage) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn receive_host_event(
+        &mut self,
+        _: crate::script_init::HostEvent,
+        _: crate::script_init::HostHealthContext,
+    ) -> Result<usize, InitFault> {
+        Ok(0)
+    }
+
+    fn receive_authored_hit_feedback(
+        &mut self,
+        _: crate::script_init::HostEvent,
+        _: &crate::script_init::HostHealthContext,
+        _: f32,
+    ) -> Result<usize, InitFault> {
+        Ok(0)
+    }
+
+    fn receive_authored_elimination_feedback(
+        &mut self,
+        _: Arc<crate::script_init::HealthTargetFacts>,
+    ) -> Result<usize, InitFault> {
+        Ok(0)
+    }
+
     fn authored_facing(&self) -> Option<[i32; 2]> {
         *self.authored_facing.lock().unwrap()
+    }
+
+    fn move_request(&self) -> Option<([f64; 3], f64)> {
+        self.move_request
+    }
+
+    fn ball_roll_speed(&self) -> Option<f64> {
+        self.ball_roll_speed
     }
 
     fn set_spatial_frame(&mut self, frame: Arc<crate::game_combat::RoomSpatialFrame>) {
@@ -1251,8 +1376,15 @@ impl OwnerBodyRuntime for SyntheticOwner {
         Ok(1)
     }
 
-    fn queue_local_message(&mut self, message: RoomMessage) -> Result<usize, InitFault> {
-        self.receive_room_message(self.component.snapshot().unwrap().entity, message)
+    fn queue_wheel_selection(
+        &mut self,
+        action: ClientWheelAction,
+        _command_frame: Option<u32>,
+    ) -> Result<usize, InitFault> {
+        self.receive_room_message(
+            self.component.snapshot().unwrap().entity,
+            action.into_local_message(),
+        )
     }
 
     fn wheel_actions_available(&self) -> bool {
@@ -1312,6 +1444,7 @@ impl OwnerBodyRuntime for SyntheticOwner {
         &mut self,
         amount: f64,
         source: crate::vitals::Death,
+        _tags: &crate::script_init::HitTags,
     ) -> crate::vitals::Damage {
         self.vitals
             .as_mut()
@@ -1331,7 +1464,7 @@ impl OwnerBodyRuntime for SyntheticOwner {
     }
 
     fn movement_modifiers(&self) -> Option<&BTreeMap<ModifierKey, Modifier>> {
-        Some(&self.modifiers)
+        self.modifiers.as_ref()
     }
 
     fn take_shots(&mut self, command: Option<Command>, _mover: &Mover) -> Vec<PosedShot> {
@@ -1385,7 +1518,7 @@ fn synthetic_owner_with_vitals(
         snapshot_override: None,
         graphs,
         codecs: CodecTable::from_json(r#"{"classes":{}}"#).unwrap(),
-        modifiers: BTreeMap::new(),
+        modifiers: Some(BTreeMap::new()),
         failed,
         health_update: Arc::default(),
         vitals,
@@ -1394,6 +1527,8 @@ fn synthetic_owner_with_vitals(
         received_room_messages: Arc::default(),
         script_requests: Default::default(),
         authored_facing: Arc::default(),
+        move_request: None,
+        ball_roll_speed: None,
         queued_hitscan: None,
         hitscan_fault: None,
     }
@@ -1503,6 +1638,29 @@ fn activate_script(
     hero: u64,
     failed: Arc<AtomicBool>,
 ) {
+    let runtime = synthetic_owner(id.entity, world.input.processed.unwrap_or(100), failed);
+    activate_synthetic_runtime(world, simulation, id, hero, runtime);
+}
+
+fn activate_script_without_movement_projection(
+    world: &mut WorldDelivery,
+    simulation: &mut RoomSimulation,
+    id: BodyId,
+    hero: u64,
+    failed: Arc<AtomicBool>,
+) {
+    let mut runtime = synthetic_owner(id.entity, world.input.processed.unwrap_or(100), failed);
+    runtime.modifiers = None;
+    activate_synthetic_runtime(world, simulation, id, hero, runtime);
+}
+
+fn activate_synthetic_runtime(
+    world: &mut WorldDelivery,
+    simulation: &mut RoomSimulation,
+    id: BodyId,
+    hero: u64,
+    runtime: SyntheticOwner,
+) {
     let body = Body { hero, ..body(id) };
     world.body = Some(body);
     world.bound = None;
@@ -1511,7 +1669,6 @@ fn activate_script(
         .insert(id.entity, (id.generation, Lifetime::Live));
     world.created.remove(&id.entity);
     let frame = world.input.processed.unwrap_or(100);
-    let runtime = synthetic_owner(id.entity, frame, failed);
     world.body_script =
         Some(BodyScript::new(body, frame, world.input.processed, &runtime).unwrap());
     let state = PlayerBodyState::new(
@@ -1665,7 +1822,12 @@ fn queued_hitscan_settles_before_a_hero_or_skin_replacement() {
             if change_skin {
                 world.queue_skin(first, frame, Duration::ZERO);
             } else {
-                world.queue_game_message(frame, Duration::ZERO, pick_hero(OWNER, second));
+                world.queue_game_message(
+                    scene.heroes(),
+                    frame,
+                    Duration::ZERO,
+                    pick_hero(OWNER, second),
+                );
             }
             assert_eq!(
                 world
@@ -1676,7 +1838,7 @@ fn queued_hitscan_settles_before_a_hero_or_skin_replacement() {
             assert_eq!(world.command_ack(frame), frame);
             assert_eq!(world.active_body_id(), Some(shot_body));
             let shots = world.take_hitscan(scene.simulation_mut());
-            let [shot] = shots.as_slice() else {
+            let [(shot, _)] = shots.as_slice() else {
                 panic!("expected exactly one pending shot from the old player body");
             };
             assert_eq!((shot.source, shot.shot_frame), (shot_body.entity, frame));
@@ -1695,7 +1857,7 @@ fn queued_hitscan_settles_before_a_hero_or_skin_replacement() {
                 )
                 .unwrap()
                 .unwrap();
-            assert_eq!(hit.health.entity, target.entity);
+            assert_eq!(hit.damage.target_facts.target, target.entity);
 
             assert_eq!(
                 world
@@ -1871,7 +2033,12 @@ fn successful_hitscan_survives_owner_vm_fault_before_body_replacement() {
                 ..Command::default()
             }),
         );
-        world.queue_game_message(fault_frame, Duration::ZERO, pick_hero(OWNER, next));
+        world.queue_game_message(
+            scene.heroes(),
+            fault_frame,
+            Duration::ZERO,
+            pick_hero(OWNER, next),
+        );
 
         let mut settled = 0;
         for _ in 0..3 {
@@ -1883,7 +2050,7 @@ fn successful_hitscan_survives_owner_vm_fault_before_body_replacement() {
                 .unwrap();
             assert!((1..=budget).contains(&used));
             assert!(!leave);
-            for shot in world.take_hitscan(scene.simulation_mut()) {
+            for (shot, _) in world.take_hitscan(scene.simulation_mut()) {
                 assert_eq!(world.active_body_id(), Some(shooter));
                 assert_eq!((shot.source, shot.shot_frame), (shooter.entity, shot_frame));
                 let (simulation, queries) = scene.bot_simulation();
@@ -1891,7 +2058,7 @@ fn successful_hitscan_survives_owner_vm_fault_before_body_replacement() {
                     .hitscan(&queries, shot, context, |entity| entity == target.entity)
                     .unwrap()
                     .unwrap();
-                assert_eq!(hit.health.entity, target.entity);
+                assert_eq!(hit.damage.target_facts.target, target.entity);
                 settled += 1;
             }
         }
@@ -1999,6 +2166,7 @@ fn rejected_owner_replacements_preserve_body_and_input_progress() {
         .controller
         .full_owner(FIRST_TICK, |_| Ok(BitWriter::new()))
         .unwrap();
+    world.controller.arrived(1);
     let active = BodyId {
         entity: OWNER | input.active_wire_suffix,
         generation: input.active_generation,
@@ -2108,7 +2276,12 @@ fn rejected_owner_replacements_preserve_body_and_input_progress() {
     let controller_frame = world.controller.command_frame();
 
     for remaining in (1..attempt_count).rev() {
-        world.queue_game_message(FIRST_TICK, Duration::ZERO, pick_hero(OWNER, candidate_hero));
+        world.queue_game_message(
+            scene.heroes(),
+            FIRST_TICK,
+            Duration::ZERO,
+            pick_hero(OWNER, candidate_hero),
+        );
         assert_eq!(
             world
                 .advance_input(&mut scene, &viewer, RETAIL_QUANTA, 16)
@@ -2147,6 +2320,7 @@ fn rejected_owner_replacements_preserve_body_and_input_progress() {
     );
 
     world.queue_game_message(
+        scene.heroes(),
         command_frame,
         Duration::ZERO,
         pick_hero(OWNER, candidate_hero),
@@ -2339,6 +2513,7 @@ fn admitted_owner_projectile_preserves_gravity_and_expiry_blast() {
     let launches = &mut simulation.player_body_mut(id).unwrap().launches;
     script.launch_projectile(
         PosedProjectile {
+            expiry_volley: None,
             stun: crate::game_combat::Stun::from_seconds(0.8),
             shot: ShotEvent {
                 entity: id.entity,
@@ -2378,6 +2553,15 @@ fn admitted_owner_projectile_preserves_gravity_and_expiry_blast() {
             origin: [0.0, 1.55, 0.0],
             direction: lifted_direction([0.0, 0.0, 1.0], 0.05).unwrap(),
             gravity: Some(20.0),
+            predicted: true,
+            target_policy: Default::default(),
+            piercing: false,
+            impact_spawn: None,
+            post_bounce_fuse: None,
+            sticky_delay: None,
+            direct_effect: None,
+            blast_effect: None,
+            presentation: None,
         },
         launches,
     );
@@ -2439,8 +2623,10 @@ fn room_flight_outcomes_release_only_the_current_owner_alias() {
         let launches = &mut simulation.player_body_mut(id).unwrap().launches;
         script.launch_projectile(
             PosedProjectile {
+                expiry_volley: None,
                 stun: None,
                 gravity: None,
+                predicted: true,
                 shot: ShotEvent {
                     entity: id.entity,
                     instance: 1,
@@ -2465,6 +2651,14 @@ fn room_flight_outcomes_release_only_the_current_owner_alias() {
                 },
                 origin: [0.0; 3],
                 direction: [1.0, 0.0, 0.0],
+                target_policy: Default::default(),
+                piercing: false,
+                impact_spawn: None,
+                post_bounce_fuse: None,
+                sticky_delay: None,
+                direct_effect: None,
+                blast_effect: None,
+                presentation: None,
             },
             launches,
         );
@@ -2503,6 +2697,7 @@ fn room_flight_outcomes_release_only_the_current_owner_alias() {
                 token,
                 travelled: 34.25 * TICK_PERIOD.as_secs_f64(),
                 impact: true,
+                point: None,
             }
         } else {
             FlightOutcome::Failed(token)
@@ -2631,7 +2826,7 @@ fn body_script_retries_frozen_initial_frames_and_ignores_old_generation_reports(
     let mut simulation = RoomSimulation::new(Vec::new()).unwrap();
     let id = avatar(1, 1);
     world.started = Some(100);
-    activate_script(&mut world, &mut simulation, id, 7, Arc::default());
+    activate_script_without_movement_projection(&mut world, &mut simulation, id, 7, Arc::default());
     world.push(record(id.entity, Delivery::CreateBody(id)));
     let mut egress = GameEgress::default();
     assert_eq!(
@@ -2789,7 +2984,13 @@ fn command_ack_survives_replacing_a_body_without_a_correction_history() {
     let mut simulation = RoomSimulation::new(Vec::new()).unwrap();
     let mut egress = GameEgress::default();
     world.started = Some(tick);
-    activate_script(&mut world, &mut simulation, avatar(1, 1), 7, Arc::default());
+    activate_script_without_movement_projection(
+        &mut world,
+        &mut simulation,
+        avatar(1, 1),
+        7,
+        Arc::default(),
+    );
     world.input.processed = Some(processed);
     let (previous, _) = transmit(&mut world, Some(&mut simulation), &mut egress, tick, 0);
     assert_eq!(read_ack(&previous), processed);
@@ -2847,7 +3048,7 @@ fn command_ack_survives_replacing_a_body_without_a_correction_history() {
 
 #[test]
 fn owner_correction_respects_create_budget_and_failed_transport() {
-    for hero in [SOLDIER, CASSIDY] {
+    for hero in [SOLDIER, CASSIDY, 0x02e0_0000_0000_0002] {
         let mut world = WorldDelivery::new(OWNER);
         let mut simulation = RoomSimulation::new(Vec::new()).unwrap();
         let id = avatar(1, 1);
@@ -3235,6 +3436,154 @@ fn fixture_player_state(
     )
 }
 
+#[test]
+fn late_join_delivers_existing_player_at_the_current_authoritative_pose() {
+    use crate::{
+        game_body::yaw_rotation, game_combat::PlayerBodyEvent, game_heroes::HeroCatalog,
+        vitals::Death,
+    };
+
+    #[derive(serde::Deserialize)]
+    struct Input {
+        spawn_frame: u32,
+        join_frame: u32,
+        update_frame: u32,
+        spawn_position: [f64; 3],
+        join_position: [f64; 3],
+        join_yaw: i32,
+        update_position: [f64; 3],
+        health: f64,
+        damage: f64,
+    }
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/behavior/late-join-observer-create-v1.json"
+    ))
+    .unwrap();
+    assert_eq!(fixture["schema_version"], 1);
+    assert_eq!(fixture["evidence"], "synthetic-rust");
+    let case: Input = serde_json::from_value(fixture["input"].clone()).unwrap();
+    let existing_owner = OWNER + 0x100;
+    let existing = BodyId {
+        entity: existing_owner | 1,
+        generation: 1,
+    };
+    let card = PlayerCard::default();
+    let viewer = PlayerAppearance {
+        entity: OWNER,
+        slot: 0,
+        team: 0,
+        card: &card,
+    };
+
+    let mut scene = PreparedScene::fixture_for_owner_admission(HeroCatalog::default());
+    let mut state = fixture_player_state(
+        existing,
+        existing_owner,
+        1,
+        1,
+        case.spawn_position,
+        case.health,
+        true,
+    );
+    let initial_health = state.vitals().unwrap().component();
+    let Some(Operation::Create(create)) = state
+        .observer_create
+        .as_mut()
+        .and_then(|update| update.operation.as_mut())
+    else {
+        panic!("missing synthetic body create");
+    };
+    create.position = case.spawn_position.map(|axis| axis as f32);
+    create.components.push(initial_health.clone());
+    state.frame = case.spawn_frame;
+
+    scene.simulation_mut().spawn_player_body(state).unwrap();
+    let events = scene.simulation_mut().take_player_events();
+    let [PlayerBodyEvent::Created { id, update, .. }] = events.as_slice() else {
+        panic!("expected one existing body create");
+    };
+    assert_eq!(*id, existing);
+
+    let state = scene.simulation_mut().player_body_mut(existing).unwrap();
+    state.mover = Mover::new(
+        MoverSettings::default(),
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+        case.join_position,
+        case.join_yaw,
+        0x18,
+    )
+    .unwrap();
+    let runtime = state.runtime.as_mut().unwrap();
+    let damage = runtime.receive_damage(
+        case.damage,
+        Death {
+            time: 0.0,
+            frame: case.join_frame - 1,
+            killer: 0,
+        },
+        &crate::script_init::HitTags::EMPTY,
+    );
+    assert_eq!(damage.dealt, case.damage);
+    let join_health = runtime.vitals().unwrap().component();
+    assert_ne!(join_health, initial_health);
+
+    let mut observer = WorldDelivery::new(OWNER);
+    observer.start(&scene, &viewer, case.join_frame).unwrap();
+    assert!(!observer.actor_contact_ready(existing.entity));
+    assert!(
+        observer
+            .movement(&scene, case.update_frame)
+            .unwrap()
+            .is_empty()
+    );
+
+    // An existing peer's spawn event can also be delivered on the join tick.
+    observer.create_remote_player(existing, update.as_ref().clone());
+    let ready = observer.ready();
+    let mut creates = ready.iter().filter_map(|entry| {
+        matches!(entry.record.delivery, Delivery::RemotePlayerCreate(id) if id == existing)
+            .then_some(&entry.record.update)
+    });
+    let create_update = creates
+        .next()
+        .expect("current body create for late observer");
+    assert!(creates.next().is_none());
+    let Some(Operation::Create(create)) = &create_update.operation else {
+        panic!("expected observer create definition");
+    };
+    assert_eq!(create.position, case.join_position.map(|axis| axis as f32));
+    assert_eq!(create.rotation, yaw_rotation(f64::from(case.join_yaw)));
+    assert_eq!(create.components, [join_health]);
+    assert!(create.movement.is_none());
+    assert!(create_update.movement.is_none());
+
+    let mut egress = GameEgress::default();
+    for sequence in 0..8 {
+        transmit(
+            &mut observer,
+            Some(scene.simulation_mut()),
+            &mut egress,
+            case.join_frame,
+            sequence,
+        );
+        transport_outcome(&mut observer, &mut egress, sequence, true);
+        if observer.actor_contact_ready(existing.entity) {
+            break;
+        }
+    }
+    assert!(observer.actor_contact_ready(existing.entity));
+
+    scene
+        .simulation_mut()
+        .player_body_mut(existing)
+        .unwrap()
+        .mover = mover_at(case.update_position);
+    let movement = observer.movement(&scene, case.update_frame).unwrap();
+    assert_eq!(movement.len(), 1);
+    assert_eq!(movement[0].entity, existing.entity);
+    assert_eq!(movement[0].movement.unwrap().position, case.update_position);
+}
+
 fn fixture_projectile_flight(
     owner: BodyId,
     tick: u32,
@@ -3268,8 +3617,10 @@ fn fixture_projectile_flight(
         )
         .unwrap();
     let posed = PosedProjectile {
+        expiry_volley: None,
         stun: None,
         gravity: None,
+        predicted: true,
         shot: ShotEvent {
             entity: owner.entity,
             instance: 1,
@@ -3300,14 +3651,26 @@ fn fixture_projectile_flight(
         },
         origin: [0.0, 1.0, 0.0],
         direction: [1.0, 0.0, 0.0],
+        target_policy: Default::default(),
+        piercing: false,
+        impact_spawn: None,
+        post_bounce_fuse: None,
+        sticky_delay: None,
+        direct_effect: None,
+        blast_effect: None,
+        presentation: None,
     };
     let flight =
         ProjectileFlight::new(posed.ballistics, posed.origin, posed.direction, None).unwrap();
     AdmittedFlight {
+        expiry_volley: None,
         token,
+        launch_frame: posed.shot.frame,
         flight,
         stun: None,
         hit_effect: None,
+        impact_spawn: None,
+        presentation: None,
     }
 }
 
@@ -3378,8 +3741,11 @@ fn owner_and_observer_share_one_authoritative_room_body() {
     assert!(observer_world.identity_ready(id.entity));
 
     // Step the owner once: only RoomSimulation holds the authoritative Mover/pose.
-    step_player(&mut owner_world, &mut simulation, &rays, id, forward(101));
-    let moved_pose = simulation.player_body_by_owner(owner).unwrap().mover.pose();
+    step_player(&mut owner_world, &mut simulation, &rays, id, forward(105));
+    let state = simulation.player_body_mut(id).unwrap();
+    state.sample_observer_clock(101);
+    let moved_pose = state.mover.pose();
+    assert_eq!(moved_pose.frame, Some(105));
     assert_ne!(moved_pose.position, [8.0, 0.0, 0.0]);
 
     // Hostile hitscan in RoomSimulation mutates the single authoritative body.
@@ -3452,7 +3818,7 @@ fn owner_and_observer_share_one_authoritative_room_body() {
             .any(|projection| projection.snapshot.entity == id.entity)
     );
     let observer_movements: Vec<_> = simulation
-        .observer_player_movements(observer_owner)
+        .observer_player_movements(observer_owner, 101)
         .into_iter()
         .filter(|(entity, _)| *entity == id.entity)
         .map(|(entity, movement)| EntityUpdate {
@@ -3462,9 +3828,17 @@ fn owner_and_observer_share_one_authoritative_room_body() {
         })
         .collect();
     assert_eq!(observer_movements.len(), 1);
-    assert_eq!(observer_movements[0].movement, Some(moved_pose));
+    assert_eq!(
+        observer_movements[0].movement,
+        Some(crate::world::Movement {
+            frame: None,
+            ..moved_pose
+        })
+    );
 
-    observer_world.queue_health(hit.health);
+    for update in simulation.take_scripted_health() {
+        observer_world.queue_health(update);
+    }
     assert!(observer_world.health_pending(id.entity));
     let observer_update_sent = observer_world
         .send_frame(
@@ -3728,7 +4102,7 @@ fn death_and_respawn_preserve_friendly_passthrough_and_hostile_blocking() {
     // Projectile along the same ray also passes friendly + dead hostile and kills back hostile.
     let flight = fixture_projectile_flight(shooter_id, context.tick, 1000.0, Some(90.0));
     let (outcomes, hits) = simulation
-        .advance_projectiles(&queries, 7, shooter_id, vec![flight], context)
+        .advance_projectiles(&queries, 7, shooter_id, vec![flight], context, |_| true)
         .unwrap();
     assert_eq!(outcomes.len(), 1);
     assert_eq!(hits.len(), 1);
@@ -4106,7 +4480,7 @@ fn body_replacement_rejects_stale_generation_mutations() {
     };
     let stale_flight = fixture_projectile_flight(id1, context.tick, 20.0, None);
     let (outcomes, hits) = simulation
-        .advance_projectiles(&queries, 9, id1, vec![stale_flight], context)
+        .advance_projectiles(&queries, 9, id1, vec![stale_flight], context, |_| true)
         .unwrap();
     assert!(outcomes.is_empty() && hits.is_empty());
 
@@ -4234,6 +4608,7 @@ fn present_bot_controllers_sequences_creation_possession_and_respawn() {
     world.replace_bot(BotReplacement {
         retired: BOT_ENTITY,
         created: replacements[0].created.clone(),
+        waits_for_presentation: false,
     });
     // Possession waits until the respawned bot's create is acknowledged.
     world.present_bot_controllers(&scene).unwrap();

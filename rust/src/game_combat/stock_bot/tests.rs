@@ -314,6 +314,7 @@ fn stock_bot_weapon_placement_uses_map_graphs_and_body_slot_bindings() {
         ),
         codecs: Arc::new(CodecTable::from_json(r#"{"classes":{}}"#).unwrap()),
         mode: 1,
+        anim_timing: None,
     };
     assert_eq!(bots.len(), 2);
     let mut armed = StockBotScript::start(&catalog, &bots[0], 100, BodyEntry::Initial).unwrap();
@@ -340,6 +341,103 @@ fn stock_bot_weapon_placement_uses_map_graphs_and_body_slot_bindings() {
 }
 
 #[test]
+#[ignore = "requires a prepared 104319 Practice Range pack with friendly bot graphs"]
+fn prepared_friendly_bot_nameplate_uses_settled_damage_and_healing() {
+    use crate::{
+        game_combat::{HealingPulse, health::HealthEffect},
+        game_content::GameMap,
+        scene_assets::SceneAssets,
+    };
+    use std::time::Duration;
+
+    let fixture: Json = serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/npc-nameplate-staged-admission-v1.json"
+    ))
+    .unwrap();
+    let values = &fixture["allied_health"];
+    let damage = values["bot_damage"].as_f64().unwrap();
+    let scripted = values["script_heal"].as_f64().unwrap();
+    let field = values["field_heal"].as_f64().unwrap();
+    let path = std::path::PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap());
+    let assets = SceneAssets::load(path).unwrap();
+    let mut scene = assets.prepare(GameMap::practice_range()).unwrap();
+    let (room, queries) = scene.bot_simulation();
+    let (wire, team, position, maximum, attacker) = {
+        let bots: Vec<_> = room.bodies().unwrap().collect();
+        let ally = bots.iter().find(|bot| bot.spawn.team == 0).unwrap();
+        let enemy = bots
+            .iter()
+            .find(|bot| bot.spawn.team != ally.spawn.team)
+            .unwrap();
+        (
+            ally.entity,
+            ally.spawn.team,
+            ally.position,
+            ally.spawn.health,
+            enemy.entity,
+        )
+    };
+    let source = Death {
+        time: 0.0,
+        frame: crate::game_clock::FIRST_TICK,
+        killer: attacker,
+    };
+    let check = |room: &mut RoomSimulation, expected| {
+        let state = room.state_mut(wire).unwrap().unwrap();
+        assert_eq!(state.vitals.total(), expected);
+        let script = state.stock_script.as_ref().unwrap();
+        assert_eq!(script.world.vitals.total(), expected);
+        let snapshot = script.projection().unwrap().snapshot;
+        let bot_graph = snapshot
+            .instances
+            .values()
+            .find(|instance| instance.graph == 0x0c18)
+            .unwrap();
+        let pulses = match bot_graph.states.get(&8).map(|state| &state.kind) {
+            Some(script_init::StateKind::ClientPulse { count, .. }) => u64::from(*count),
+            None => 0,
+            other => panic!("unexpected training bot kill-feed state {other:?}"),
+        };
+        assert_eq!(
+            pulses,
+            values["living_kill_feed_pulses"].as_u64().unwrap(),
+            "healing a living bot announced its death at {expected} health"
+        );
+        assert!(
+            snapshot
+                .instances
+                .values()
+                .any(|instance| instance.graph == 0x0d24)
+        );
+        assert_eq!(
+            snapshot.variables.get(&HUD_HEALTH),
+            Some(&Value::Float(expected))
+        );
+    };
+    room.settle_health(wire, HealthEffect::Damage(damage), source, Duration::ZERO)
+        .unwrap();
+    check(room, maximum - damage);
+    room.settle_health(wire, HealthEffect::Heal(scripted), source, Duration::ZERO)
+        .unwrap();
+    check(room, maximum - damage + scripted);
+    room.take_scripted_health();
+    room.heal_allies(
+        &queries,
+        team,
+        None,
+        None,
+        &[HealingPulse {
+            centre: position,
+            amount: field,
+        }],
+    )
+    .unwrap();
+    let updates = room.take_scripted_health();
+    assert!(updates.iter().any(|update| update.entity == wire));
+    check(room, maximum - damage + scripted + field);
+}
+
+#[test]
 #[ignore = "requires a prepared 104319 Practice Range pack"]
 fn prepared_bot_respawn_projects_its_authored_animation_in_the_first_frame() {
     let runtime = std::path::PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap());
@@ -348,6 +446,7 @@ fn prepared_bot_respawn_projects_its_authored_animation_in_the_first_frame() {
         graphs: Arc::new(GraphStore::load(data.join("game_graphs_174.json.gz")).unwrap()),
         codecs: Arc::new(CodecTable::load(data.join("statescript_codecs_174.json")).unwrap()),
         mode: crate::game_content::PRACTICE_RANGE_MODE,
+        anim_timing: None,
     };
     let bots = BotCatalog::load(data.join("ai_spawners_174.json"))
         .unwrap()
@@ -472,6 +571,7 @@ fn prepared_stock_death_delivers_critical_and_normal_kills_with_the_pulse() {
                     now,
                 },
                 &Impact {
+                        boost_sources: Default::default(),
                     tags: DamageTags::EMPTY,
                     entity: target,
                     distance: 1.0,
@@ -479,6 +579,7 @@ fn prepared_stock_death_delivers_critical_and_normal_kills_with_the_pulse() {
                     critical,
                     loadout: Some(loadout),
                     impulse: None,
+                    geometry: None,
                 },
             )
             .unwrap()
@@ -557,6 +658,7 @@ fn prepared_firing_placement_drives_the_stock_weapon_graph() {
         graphs: Arc::new(GraphStore::load(data.join("game_graphs_174.json.gz")).unwrap()),
         codecs: Arc::new(CodecTable::load(data.join("statescript_codecs_174.json")).unwrap()),
         mode: crate::game_content::PRACTICE_RANGE_MODE,
+        anim_timing: None,
     };
     let bots = BotCatalog::load(data.join("ai_spawners_174.json"))
         .unwrap()
@@ -646,6 +748,40 @@ fn check_stock_bot_firing(catalog: &StockBotCatalog, bot: &Bot) {
                 assert!(stream.arrived(full.last).advanced);
                 assert!(projected.retain_volley(&presentation.volley));
                 assert_eq!(firing_value(&projected), Some(Value::Bool(true)));
+                assert_eq!(
+                    projected.variables.values.get(&233),
+                    Some(&Value::Bool(true))
+                );
+                assert!(
+                    projected
+                        .instance_variables(instance)
+                        .and_then(|vars| vars.get(&6973))
+                        .is_some(),
+                    "alternating muzzle variable 6973 should be preserved in volley presentation"
+                );
+                assert!(
+                    projected
+                        .instance_variables(instance)
+                        .is_none_or(|vars| vars.is_empty()
+                            || projected.instances[&instance].variables.bindings.is_empty()),
+                    "View::Observer volley retention must preserve bindings.is_empty()"
+                );
+                assert_eq!(
+                    projected.variables.values.get(&1226),
+                    Some(&Value::Asset(0x0280_0000_0000_007f)),
+                    "0BA8:8 RESET_MESSAGE must set combat AnimCategory shared_var[1226] on initial spawn for team {}",
+                    bot.spawn.team
+                );
+                assert!(
+                    projected.instances[&instance]
+                        .states
+                        .values()
+                        .filter(|state| state.active)
+                        .count()
+                        >= 2,
+                    "volley retention should preserve active remote subgraph Stack states for team {}",
+                    bot.spawn.team
+                );
                 assert!(projected.has_volley(&presentation.volley));
                 let delta = projection
                     .encoder
@@ -767,7 +903,7 @@ fn prepared_stock_firing_bot_walks_back_after_displacement() {
 #[ignore = "requires a prepared 104319 Practice Range pack with authored bot return"]
 fn prepared_stock_firing_bot_returns_after_room_knockback() {
     use crate::{
-        game_clock::{FIRST_TICK, TICK_PERIOD},
+        game_clock::{FIRST_TICK, SEND_EVERY, TICK_PERIOD},
         game_content::GameMap,
         patrol_script::PatrolScript,
         scene_assets::SceneAssets,
@@ -796,6 +932,7 @@ fn prepared_stock_firing_bot_returns_after_room_knockback() {
     let distance = |position: [f64; 3]| (position[0] - home[0]).hypot(position[2] - home[2]);
     let mut maximum: f64 = 0.0;
     let mut walked = false;
+    let mut published_return_stride = false;
     for step in 1..=430 {
         let tick = FIRST_TICK + step;
         if step == 120 {
@@ -815,12 +952,29 @@ fn prepared_stock_firing_bot_returns_after_room_knockback() {
         let script = state.stock_script.as_ref().unwrap();
         maximum = maximum.max(distance(state.bot.position));
         walked |= script.walk_request().is_some();
+        if script.walk_request().is_some() && !state.bot.has_combat_motion() {
+            let pose = state.bot.movement(tick);
+            let toward_home = [0, 2]
+                .into_iter()
+                .map(|axis| pose.velocity[axis] * (home[axis] - pose.position[axis]))
+                .sum::<f64>()
+                > 0.0;
+            published_return_stride |= toward_home
+                && pose.throttles != [0; 2]
+                && tick % SEND_EVERY == 0
+                && state.bot.record_due(tick, SEND_EVERY);
+        }
         if maximum > 0.6
             && walked
             && distance(state.bot.position) < 0.4
             && script.walk_request().is_none()
         {
             assert!(!state.bot.has_combat_motion());
+            assert!(
+                published_return_stride,
+                "no observer locomotion during return"
+            );
+            assert_eq!(state.bot.movement(tick).throttles, [0; 2]);
             return;
         }
     }
@@ -853,7 +1007,7 @@ fn prepared_stock_bot_projectiles_damage_live_room_bodies() {
     let data = runtime.join("data");
     let graphs = Arc::new(GraphStore::load(data.join("game_graphs_174.json.gz")).unwrap());
     let codecs = Arc::new(CodecTable::load(data.join("statescript_codecs_174.json")).unwrap());
-    let fixture = |target_team: u8| {
+    let fixture = |front_team: u8, rear_team: u8| {
         BotCatalog::from_json(
             &json!({
                 "heroes": {
@@ -865,8 +1019,8 @@ fn prepared_stock_bot_projectiles_damage_live_room_bodies() {
                 "maps": {"0x03": {"hints": {}, "spawners": [
                     {"hero":"0x02E000000000016B","team":1,"position":[0,0,0],
                      "rotation":[0,0,0,1],"graphs":["0x0580000000000B92"]},
-                    {"hero":"0x02","team":1,"position":[0,0,2],"rotation":[0,0,0,1],"graphs":[]},
-                    {"hero":"0x02","team":target_team,"position":[0,0,4],
+                    {"hero":"0x02","team":front_team,"position":[0,0,2],"rotation":[0,0,0,1],"graphs":[]},
+                    {"hero":"0x02","team":rear_team,"position":[0,0,4],
                      "rotation":[0,0,0,1],"graphs":[]}
                 ]}}
             })
@@ -878,9 +1032,9 @@ fn prepared_stock_bot_projectiles_damage_live_room_bodies() {
     let ground = fixture_ground();
     let movers = MoverCatalog::default();
     let queries = BotQueries::new(false, &movers, &ground, None);
-    for hit_player in [false, true] {
-        let bots = fixture(u8::from(hit_player));
-        let ally = bots[1].entity;
+    for (has_player, front_team) in [(false, 1), (true, 1), (true, 0)] {
+        let bots = fixture(front_team, u8::from(has_player));
+        let front = bots[1].entity;
         let npc_target = bots[2].entity;
         let mut room = RoomSimulation::new(bots).unwrap();
         room.enable_stock_bot_scripts(
@@ -889,7 +1043,7 @@ fn prepared_stock_bot_projectiles_damage_live_room_bodies() {
             crate::game_content::PRACTICE_RANGE_MODE,
         );
         let start = crate::game_clock::FIRST_TICK;
-        let player = if hit_player {
+        let player = if has_player {
             let (factory, mut spawn) = fixture_body_factory();
             spawn.frame = start;
             spawn.pose.position = [0.0, 0.0, 4.0];
@@ -928,18 +1082,29 @@ fn prepared_stock_bot_projectiles_damage_live_room_bodies() {
         for tick in start + 1..=start + 800 {
             let elapsed = Duration::from_millis(u64::from(tick - start) * FRAME_MS);
             room.finish_tick(&queries, tick, elapsed).unwrap();
-            hit = match player {
-                Some((id, initial)) => {
+            hit = match (front_team, player) {
+                (0, _) => room.body_healths().unwrap()[&front] < 100.0,
+                (_, Some((id, initial))) => {
                     room.player_body(id).unwrap().vitals().unwrap().total() < initial
                 }
-                None => room.body_healths().unwrap()[&npc_target] < 100.0,
+                (_, None) => room.body_healths().unwrap()[&npc_target] < 100.0,
             };
             if hit {
                 break;
             }
         }
-        assert!(hit, "no damage for hit_player={hit_player}");
-        assert_eq!(room.body_healths().unwrap()[&ally], 100.0);
+        assert!(
+            hit,
+            "no damage with has_player={has_player}, front_team={front_team}"
+        );
+        if front_team == 1 {
+            assert_eq!(room.body_healths().unwrap()[&front], 100.0);
+        } else if let Some((id, initial)) = player {
+            assert_eq!(
+                room.player_body(id).unwrap().vitals().unwrap().total(),
+                initial
+            );
+        }
     }
 }
 
@@ -1025,4 +1190,603 @@ fn unsupported_public_stock_bot_script_does_not_remove_room_bot_or_peer_projecti
         .filter_map(|(&entity, case)| case["projects"].as_bool().unwrap().then_some(entity))
         .collect();
     assert_eq!(projected, expected);
+}
+
+#[test]
+#[ignore = "requires a prepared 104319 Practice Range pack"]
+fn prepared_stock_bot_hello_drives_wave_animation_and_voice() {
+    use std::{path::PathBuf, time::Duration};
+
+    use crate::{
+        contact_world::ContactWorld,
+        game_clock::{FIRST_TICK, TICK_PERIOD},
+        game_combat::PlayerBodyState,
+        game_combat_messages::CombatNotice,
+        game_content::GameMap,
+        game_replication::BodyId,
+        mover::Mover,
+        mover_settings::MoverSettings,
+        scene_assets::SceneAssets,
+    };
+
+    let dir = PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap());
+    let assets = SceneAssets::load(&dir).unwrap();
+    let mut prepared = assets.prepare(GameMap::practice_range()).unwrap();
+    let (bot_wire, bot_pos) = {
+        let room = prepared.simulation_mut();
+        room.states()
+            .flatten()
+            .find(|s| s.bot.spawn.team == 0 && !s.bot.dead && s.stock_script.is_some())
+            .map(|s| (s.bot.entity, s.bot.position))
+            .expect("friendly training bot")
+    };
+    let player_wire = 0xa000_0201;
+    let player_pos = [bot_pos[0] + 3.0, bot_pos[1], bot_pos[2] + 3.0];
+    let mover = Mover::new(
+        MoverSettings::default(),
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+        player_pos,
+        0,
+        0x18,
+    )
+    .unwrap();
+    prepared
+        .simulation_mut()
+        .spawn_player_body(PlayerBodyState::new(
+            BodyId {
+                entity: player_wire,
+                generation: 1,
+            },
+            0xa000_0101,
+            0,
+            0,
+            crate::game_heroes::SOLDIER,
+            mover,
+            None,
+            FIRST_TICK,
+            None,
+        ))
+        .unwrap();
+    let start_tick = FIRST_TICK + 10;
+    {
+        let (room, queries) = prepared.bot_simulation();
+        room.finish_tick(&queries, start_tick, Duration::from_secs(1))
+            .unwrap();
+        room.trigger_nearby_bot_hello_reply(player_wire, start_tick);
+    }
+
+    let mut saw_0686 = false;
+    let mut saw_0341_wave_anim = false;
+    let mut saw_hello_voice = false;
+    for step in 1..=140u32 {
+        let tick = start_tick + step;
+        let now = Duration::from_secs(1) + TICK_PERIOD * step;
+        let (room, queries) = prepared.bot_simulation();
+        room.finish_tick(&queries, tick, now).unwrap();
+        for cue in room.take_player_cues() {
+            if let CombatNotice::Voice {
+                speaker, stimulus, ..
+            } = cue.notice
+            {
+                if speaker == bot_wire && stimulus == crate::actor_voice::STIMULUS_HELLO {
+                    saw_hello_voice = true;
+                }
+            }
+        }
+        let state = room
+            .world
+            .get::<super::super::BotState>(room.by_wire[&bot_wire])
+            .unwrap();
+        let script = state.stock_script.as_ref().unwrap();
+        assert!(!script.faulted, "stock bot faulted during hello wave");
+        let snapshot = script.component.snapshot().unwrap();
+        for inst in snapshot.instances.values() {
+            if inst.graph == 0x0686 {
+                saw_0686 = true;
+            }
+            if inst.graph == 0x0341 && inst.states.get(&5).is_some_and(|st| st.active) {
+                saw_0341_wave_anim = true;
+            }
+        }
+    }
+    assert!(saw_0686, "0x174F should play 0x0686 communication script");
+    assert!(
+        saw_0341_wave_anim,
+        "0x0686 -> 0x0341 should activate Anim 0x02DE (state 5) wave hand animation"
+    );
+    assert!(
+        saw_hello_voice,
+        "bot should emit authored Hello voice cue alongside wave animation"
+    );
+}
+
+#[test]
+#[ignore = "requires a prepared 104319 Practice Range pack"]
+fn prepared_stock_bot_nano_boost_heal_and_mercy_resurrect() {
+    use std::{path::PathBuf, time::Duration};
+
+    use crate::{
+        game_clock::{FIRST_TICK, TICK_PERIOD},
+        game_content::GameMap,
+        scene_assets::SceneAssets,
+        script_init::Site,
+        vitals::Death,
+    };
+
+    let dir = PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap());
+    let assets = SceneAssets::load(&dir).unwrap();
+    let mut prepared = assets.prepare(GameMap::practice_range()).unwrap();
+    let (bot_wire, bot_pos) = {
+        let room = prepared.simulation_mut();
+        room.states()
+            .flatten()
+            .find(|s| s.bot.spawn.team == 0 && !s.bot.dead && s.stock_script.is_some())
+            .map(|s| (s.bot.entity, s.bot.position))
+            .expect("friendly training bot")
+    };
+    let mut tick = FIRST_TICK + 10;
+    let mut now = Duration::from_secs(1);
+    {
+        let (room, queries) = prepared.bot_simulation();
+        room.finish_tick(&queries, tick, now).unwrap();
+    }
+
+    // A nonlethal hit and a heal keep the friendly bot's body script running.
+    let hurt = Death {
+        time: now.as_secs_f64(),
+        frame: tick,
+        killer: 0xa000_9999,
+    };
+    prepared
+        .simulation_mut()
+        .settle_health(
+            bot_wire,
+            super::super::HealthEffect::Damage(120.0),
+            hurt,
+            now,
+        )
+        .unwrap();
+    prepared
+        .simulation_mut()
+        .settle_health(bot_wire, super::super::HealthEffect::Heal(20.0), hurt, now)
+        .unwrap();
+    let (source_wire, hp_before_nano) = {
+        let room = prepared.simulation_mut();
+        let state = room
+            .world
+            .get::<super::super::BotState>(room.by_wire[&bot_wire])
+            .unwrap();
+        assert!(!state.stock_script.as_ref().unwrap().faulted);
+        let hp = state.vitals.total();
+        let other = room
+            .bodies()
+            .unwrap()
+            .find(|b| b.entity != bot_wire && !b.dead)
+            .unwrap()
+            .entity;
+        (other, hp)
+    };
+    assert!(
+        hp_before_nano < 150.0,
+        "bot should be damaged before Nano Boost: hp={hp_before_nano}"
+    );
+
+    // 2. Apply real retail Ana Nano Boost (`0x04A0000000000269` -> `0x0B9F`) via data-driven target aura!
+    //    Verifies instant +250 HP heal, +50% outgoing damage, -50% incoming damage, and clean detach.
+    let nano_site = Site {
+        entity: source_wire,
+        instance: 1,
+        graph: 0x0b9e,
+        node: Some(33),
+    };
+    const ANA_NANO_BOOST_EFFECT: u64 = 0x04a0_0000_0000_0269;
+    {
+        let room = prepared.simulation_mut();
+        assert_eq!(
+            room.ability_rules.status_script(ANA_NANO_BOOST_EFFECT),
+            Some(0x0b9f),
+            "status_scripts_174.json must bind Ana Nano Boost 0x04A0...0269 -> 0x0B9F"
+        );
+        let immediate =
+            room.attach_aura_status_script(source_wire, nano_site, bot_wire, ANA_NANO_BOOST_EFFECT);
+        room.settle_test_script_requests(source_wire, immediate, tick)
+            .unwrap();
+    }
+    tick += 1;
+    now += TICK_PERIOD;
+    {
+        let (room, queries) = prepared.bot_simulation();
+        room.finish_tick(&queries, tick, now).unwrap();
+        let (out_d, in_d, _, _, _) = room.actor_combat_modifiers(bot_wire);
+        assert!(
+            (out_d - 1.5).abs() < 1e-3 && (in_d - 0.5).abs() < 1e-3,
+            "Ana Nano Boost 0x0B9F should apply +50% dmg / -50% taken on stock bot: out_d={out_d}, in_d={in_d}"
+        );
+        let state = room
+            .world
+            .get::<super::super::BotState>(room.by_wire[&bot_wire])
+            .unwrap();
+        assert!(
+            state.vitals.total() > hp_before_nano + 50.0,
+            "Ana Nano Boost 0x0B9F should instantly heal bot (+250 capped at max): before={hp_before_nano}, after={}",
+            state.vitals.total()
+        );
+        assert!(!state.stock_script.as_ref().unwrap().faulted);
+        // Detaching Nano Boost restores modifiers to baseline (1.0, 1.0).
+        room.detach_aura_status_script(source_wire, nano_site, bot_wire, ANA_NANO_BOOST_EFFECT);
+        let (out_after, in_after, _, _, _) = room.actor_combat_modifiers(bot_wire);
+        assert!(
+            (out_after - 1.0).abs() < 1e-3 && (in_after - 1.0).abs() < 1e-3,
+            "Detaching Nano Boost should restore baseline modifiers: out={out_after}, in={in_after}"
+        );
+    }
+
+    // 2b. Apply real retail Mercy Damage Boost (`0x04A0000000000016` -> `0x006C`) and confirm +30% damage!
+    let mercy_site = Site {
+        entity: source_wire,
+        instance: 2,
+        graph: 0x006b,
+        node: Some(66),
+    };
+    const MERCY_DAMAGE_BOOST_EFFECT: u64 = 0x04a0_0000_0000_0016;
+    {
+        let room = prepared.simulation_mut();
+        let immediate = room.attach_aura_status_script(
+            source_wire,
+            mercy_site,
+            bot_wire,
+            MERCY_DAMAGE_BOOST_EFFECT,
+        );
+        room.settle_test_script_requests(source_wire, immediate, tick)
+            .unwrap();
+    }
+    tick += 1;
+    now += TICK_PERIOD;
+    {
+        let (room, queries) = prepared.bot_simulation();
+        room.finish_tick(&queries, tick, now).unwrap();
+        let (out_d, _, _, _, _) = room.actor_combat_modifiers(bot_wire);
+        assert!(
+            (out_d - 1.3).abs() < 1e-3,
+            "Mercy Damage Boost 0x006C should apply +30% outgoing damage on stock bot: out_d={out_d}"
+        );
+        room.detach_aura_status_script(
+            source_wire,
+            mercy_site,
+            bot_wire,
+            MERCY_DAMAGE_BOOST_EFFECT,
+        );
+        let (out_after, _, _, _, _) = room.actor_combat_modifiers(bot_wire);
+        assert!(
+            (out_after - 1.0).abs() < 1e-3,
+            "Detaching Mercy Damage Boost should restore baseline damage: out={out_after}"
+        );
+    }
+
+    // 3. Kill friendly bot -> verify SoulAnchor is recorded -> Mercy resurrects it at death_pos immediately!
+    let lethal = Death {
+        time: now.as_secs_f64(),
+        frame: tick,
+        killer: 0xa000_9999,
+    };
+    prepared
+        .simulation_mut()
+        .settle_health(
+            bot_wire,
+            super::super::HealthEffect::Damage(2000.0),
+            lethal,
+            now,
+        )
+        .unwrap();
+    let resurrected = prepared.simulation_mut().try_resurrect_nearest_ally(
+        0xa000_0301,
+        0,
+        [bot_pos[0] + 1.0, bot_pos[1], bot_pos[2]],
+        tick,
+        now,
+    );
+    assert!(
+        resurrected.is_some_and(|a| a.bot == Some(bot_wire)),
+        "Mercy Resurrect should find dead friendly bot SoulAnchor"
+    );
+    tick += 1;
+    now += TICK_PERIOD;
+    let (room, queries) = prepared.bot_simulation();
+    let replacements = room.finish_tick(&queries, tick, now).unwrap();
+    let replacement = replacements
+        .iter()
+        .find(|r| r.retired == bot_wire)
+        .expect("resurrected friendly bot should respawn immediately");
+    let revived = room
+        .world
+        .get::<super::super::BotState>(room.by_wire[&replacement.created.entity])
+        .unwrap();
+    assert!(!revived.bot.dead);
+    let dist = (revived.bot.position[0] - bot_pos[0]).hypot(revived.bot.position[2] - bot_pos[2]);
+    assert!(
+        dist < 0.25,
+        "resurrected bot should revive at death location (dist={dist})"
+    );
+    assert!(!revived.stock_script.as_ref().unwrap().faulted);
+}
+
+
+#[test]
+fn stock_bot_timers_deliver_velocity_after_admission() {
+    use crate::{
+        game_clock::FIRST_TICK,
+        game_combat::tests::{fixture_bots, fixture_ground},
+        mover_settings::MoverCatalog,
+        scene_assets::BotQueries,
+    };
+    let case: Json = serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/stock-bot-timed-motion-v1.json"
+    )).unwrap();
+    let graphs = Arc::new(GraphStore::from_json(&serde_json::to_vec(&case["bundle"]).unwrap()).unwrap());
+    let codecs = Arc::new(CodecTable::from_json(r#"{"classes":{}}"#).unwrap());
+    let mut bots = fixture_bots();
+    bots.truncate(1);
+    let wire = bots[0].entity;
+    let mut room = RoomSimulation::new(bots).unwrap();
+    room.enable_stock_bot_scripts(graphs, codecs, 0);
+    let ground = fixture_ground();
+    let movers = MoverCatalog::default();
+    let queries = BotQueries::new(false, &movers, &ground, None);
+    let delay = u32::try_from(case["expected"]["delay_frames"].as_u64().unwrap()).unwrap();
+    for offset in 1..=delay {
+        room.finish_tick(&queries, FIRST_TICK+offset, std::time::Duration::ZERO).unwrap();
+        let state = room.state_mut(wire).unwrap().unwrap();
+        let script = state.stock_script.as_ref().unwrap();
+        assert!(!script.faulted, "{:?}", script.component.snapshot().map(|s| &s.diagnostics));
+        assert_eq!(state.bot.has_combat_motion(), offset == delay,
+            "timed velocity must leave the script queue on its emission frame");
+    }
+    {
+        let state = room.state_mut(wire).unwrap().unwrap();
+        let script = state.stock_script.as_mut().unwrap();
+        assert!(script.component.snapshot().unwrap().diagnostics.iter().any(|d|
+            d.server_only && d.site.graph == case["expected"]["private_fault_graph"].as_u64().unwrap() as u32));
+        assert!(script.component.movement_modifiers(&mut script.world).unwrap().is_none(),
+            "the strict admission getter still reports an incomplete component");
+        assert_eq!(script.movement_modifiers().unwrap().values().find(|m|m.index==11).unwrap().value,
+            case["expected"]["first_gravity_factor"].as_f64().unwrap());
+    }
+    let updated = case["expected"]["gravity_update_frame"].as_u64().unwrap() as u32;
+    room.finish_tick(&queries,FIRST_TICK+updated,std::time::Duration::ZERO).unwrap();
+    let state = room.state_mut(wire).unwrap().unwrap();
+    let base_gravity = crate::mover_settings::MoverSettings::default().gravity_scale;
+    assert_eq!(state.bot.movement(FIRST_TICK+updated+1).gravity,
+        base_gravity*case["expected"]["next_gravity_factor"].as_f64().unwrap(),
+        "a private diagnostic must not freeze a live modifier's value");
+    let ended = case["expected"]["gravity_end_frame"].as_u64().unwrap() as u32;
+    room.finish_tick(&queries,FIRST_TICK+ended,std::time::Duration::ZERO).unwrap();
+    let state = room.state_mut(wire).unwrap().unwrap();
+    assert_eq!(state.bot.movement(FIRST_TICK+ended+1).gravity,base_gravity,
+        "retirement must clear the known modifier despite the private diagnostic");
+    let settings = crate::mover_settings::MoverSettings::default();
+    let mut floor = |_,_,top,bottom| (bottom <= 0.0 && 0.0 <= top).then_some(0.0);
+    state.bot.attach_collision(&settings,
+        Arc::new(crate::contact_world::ContactWorld::new(Vec::new()).unwrap()),0x18,&mut floor);
+    assert!(state.bot.step_combat_motion(FIRST_TICK+ended+1,&settings,&mut floor));
+    assert!(state.bot.position[1]>0.0, "delayed launch must affect the stationary recipient");
+}
+
+
+#[test]
+fn stationary_npc_move_to_uses_native_scale_and_finishes_under_stun() {
+    use crate::{
+        collision_cache::{Mesh, Triangle},
+        contact_mesh::ContactMesh,
+        contact_world::{ContactWorld, StaticGeometry, StaticShape},
+        game_combat::tests::{fixture_bots, fixture_ground},
+        mover_settings::MoverCatalog,
+        scene_assets::BotQueries,
+    };
+    let contract: Json = serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/npc-recipient-move-to-v1.json")).unwrap();
+    let input = &contract["input"];
+    let graphs = Arc::new(GraphStore::from_json(&serde_json::to_vec(&input["bundle"]).unwrap()).unwrap());
+    let codecs = Arc::new(CodecTable::from_json(r#"{"classes":{}}"#).unwrap());
+    let ground = fixture_ground();
+    let movers = MoverCatalog::default();
+    let destination: [f64; 3] = serde_json::from_value(input["destination"].clone()).unwrap();
+    for blocked in [false, true] {
+        let shapes = if blocked {
+            let wall = &input["wall"];
+            let mesh = Mesh {
+                vertices: serde_json::from_value(wall["vertices"].clone()).unwrap(),
+                triangles: wall["triangles"].as_array().unwrap().iter().map(|corners| Triangle {
+                    corners: serde_json::from_value(corners.clone()).unwrap(),
+                    wings: [-1; 3], mask: 0x18, surface: 0,
+                }).collect(),
+            };
+            vec![StaticShape::new(StaticGeometry::Mesh(Arc::new(
+                ContactMesh::new(mesh, [1.0; 3], u16::MAX).unwrap())), None).unwrap()]
+        } else {Vec::new()};
+        let contacts = Arc::new(ContactWorld::new(shapes).unwrap());
+        let queries = BotQueries::new(false, &movers, &ground, Some(&contacts));
+        let mut bots = fixture_bots();
+        bots.truncate(1);
+        let wire = bots[0].entity;
+        bots[0].stun_for(1000, 500);
+        let start = bots[0].position;
+        let yaw = bots[0].yaw;
+        let mut room = RoomSimulation::new(bots).unwrap();
+        room.enable_stock_bot_scripts(Arc::clone(&graphs), Arc::clone(&codecs), 0);
+        {
+            let state = room.state_mut(wire).unwrap().unwrap();
+            let script = state.stock_script.as_mut().unwrap();
+            let instance = *script.component.snapshot().unwrap().instances.iter()
+                .find(|(_, instance)|instance.graph == input["graph"].as_u64().unwrap() as u32)
+                .unwrap().0;
+            script.component.begin_state(instance, 0, &mut script.world).unwrap();
+            let request = script.owner_move().expect("ordinary NPC admits recipient MoveTo");
+            assert_eq!((request.1, request.2), (destination, 1.0));
+            let site = Site {entity: wire, instance: request.0.instance,
+                graph: input["graph"].as_u64().unwrap() as u32, node: Some(0)};
+            assert_eq!(script.world.body_scale(site, wire, &Value::Null), Some(1.0));
+            assert_eq!(script.world.body_scale(site, wire, &Value::Float(2.0)), None);
+            assert_eq!(script.world.body_scale(site, wire + 7, &Value::Null), None);
+        }
+        let mut completed = false;
+        for tick in 1001..1001 + input["ticks"].as_u64().unwrap() as u32 {
+            room.advance_stock_bots(&queries, tick);
+            let state = room.state_mut(wire).unwrap().unwrap();
+            let script = state.stock_script.as_ref().unwrap();
+            assert!(!script.faulted, "{:?}", script.component.snapshot().map(|s|&s.diagnostics));
+            let expected = if blocked {input["blocked_value"].as_i64().unwrap()}
+                else {input["arrival_value"].as_i64().unwrap()};
+            if script.component.snapshot().unwrap().variables.get(
+                &(input["done_variable"].as_u64().unwrap() as u32)) == Some(&Value::Integer(expected)) {
+                assert!(script.owner_move().is_none());
+                assert_eq!(state.bot.yaw, yaw, "a forced drive preserves facing");
+                assert_eq!(state.bot.velocity, serde_json::from_value::<[f64;3]>(
+                    contract["expected"]["velocity_after_completion"].clone()).unwrap());
+                let travelled = (state.bot.position[2] - start[2]).abs();
+                assert!(travelled > contract["expected"]["minimum_travel_m"].as_f64().unwrap());
+                if blocked {
+                    assert!(state.bot.position[2] < contract["expected"]["blocked_max_z"].as_f64().unwrap());
+                } else {
+                    assert!((state.bot.position[2] - destination[2]).abs()
+                        < contract["expected"]["arrival_distance_max"].as_f64().unwrap());
+                }
+                completed = true;
+                break;
+            }
+        }
+        let state=room.state_mut(wire).unwrap().unwrap();
+        let script=state.stock_script.as_ref().unwrap();
+        assert!(completed, "blocked={blocked}, at={:?}, drive={:?}, vars={:?}",
+            state.bot.position, script.owner_move(),
+            script.component.snapshot().map(|s|&s.variables));
+    }
+}
+
+
+#[test]
+fn recipient_scripts_resolve_foreign_instigators_from_the_frozen_controller_map() {
+    use crate::{
+        contact_world::ContactWorld,
+        game_clock::FIRST_TICK,
+        game_combat::{PlayerBodyState, tests::{fixture_bots,fixture_ground}},
+        game_replication::BodyId,
+        mover::Mover,
+        mover_settings::MoverSettings,
+        script_graph::RoomSpatialNeeds,
+    };
+    let fixture:Json=serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/foreign-controller-body-v1.json"
+    )).unwrap();
+    let input=&fixture["input"];
+    let player=input["player_body"].as_u64().unwrap() as u32;
+    let controller=input["controller"].as_u64().unwrap() as u32;
+    let unknown=input["unknown_controller"].as_u64().unwrap() as u32;
+    let graph=input["graph"].as_u64().unwrap() as u32;
+    let graphs=Arc::new(GraphStore::from_json(&serde_json::to_vec(&json!({
+        "version":1,"bodies":{},"missing":[],
+        "entities":{"0x02":{"name":"Fixture recipient","weapons":[],"graphs":[{"graph":graph,"m_75408640":0}]}},
+        "graphs":[{
+            "index":graph,"items":2,"entries":[0],"states":[1],"remote":[],"sync_vars":[],
+            "containers":{},"unknown_nodes":[],"fields":{},
+            "header":{"m_nodesBitCount":2,"m_statesBitCount":2,"m_remoteSyncNodesBitCount":2,"m_syncVarsBitCount":2},
+            "nodes":[
+                {"pos":0,"rid":0,"uid":0,"remote":-1,"state":null,
+                    "server_only":false,"client_only":false,"class":"STUStatescriptEntry",
+                    "fields":{"m_outPlug":{"$":"STUStatescriptOutputPlug","links":[[1,"m_beginPlug"]]}}},
+                {"pos":1,"rid":1,"uid":1,"remote":-1,"state":0,
+                    "server_only":false,"client_only":false,"class":"STUStatescriptStateWait",
+                    "fields":{"m_2BBEEAB8":1,
+                        "m_timeout":{"$":"STUConfigVarFloat","m_value":3600.0},
+                        "m_beginPlug":{"$":"STUStatescriptInputPlug","links":[]}}}
+            ]
+        }]
+    })).unwrap()).unwrap());
+    let mut bots=fixture_bots();
+    bots.truncate(1);
+    let recipient=bots[0].entity;
+    assert_ne!(recipient,player);
+    let mut room=RoomSimulation::new(bots).unwrap();
+    room.enable_stock_bot_scripts(graphs,Arc::new(CodecTable::from_json(r#"{"classes":{}}"#).unwrap()),0);
+    room.enable_spatial_queries(false,Arc::new(fixture_ground()),RoomSpatialNeeds::Queries);
+    let mover=Mover::new(MoverSettings::default(),
+        Arc::new(ContactWorld::new(Vec::new()).unwrap()),[3.,0.,0.],0,0x18).unwrap();
+    room.spawn_player_body(PlayerBodyState::new(
+        BodyId{entity:player,generation:1},controller,0,0,0,mover,None,FIRST_TICK,None,
+    )).unwrap();
+    let frame=room.capture_spatial_frame(FIRST_TICK).unwrap().unwrap();
+    let mut state=room.world.get_mut::<crate::game_combat::BotState>(room.by_wire[&recipient]).unwrap();
+    let script=state.stock_script.as_mut().unwrap();
+    script.set_spatial_frame(frame);
+    assert!(script.component.snapshot().unwrap().instances[&1].states.get(&0)
+        .is_some_and(|state|state.active), "the fixture must provide a live source state");
+    // Use the same typed parameter that a recipient damage subscript receives.
+    let read=|script:&mut StockBotScript,entity| {
+        script.component.set_entity_variable(400,Value::Entity(entity),&mut script.world).unwrap();
+        script.component.evaluate_state_config(1,0,
+            &json!({"$":"STU_0AC15F78","m_entity":{
+                "$":"STUConfigVarDynamic","m_identifier":400,"m_60DB8F99":1
+            }}),&mut script.world)
+    };
+    assert_eq!(read(script,controller),Ok(Value::Entity(player)));
+    assert_eq!(read(script,0),Ok(Value::Entity(0)));
+    assert!(read(script,unknown).is_err());
+    assert!(read(script,recipient).is_err());
+    let site=Site{entity:recipient,instance:1,graph,node:Some(1)};
+    assert_eq!(script.world.creation_primary_possessor(site,recipient),Some(0));
+    assert_eq!(script.world.creation_primary_possessor(site,player),Some(controller));
+    assert_eq!(script.world.creation_primary_possessor(site,controller),Some(controller));
+    assert_eq!(script.world.creation_primary_possessor(site,0),Some(0));
+    assert_eq!(script.world.creation_primary_possessor(site,unknown),None);
+    assert_eq!(script.world.creation_primary_possessor(Site{entity:player,..site},player),None);
+    // A bound NPC can gain a controller without changing the older provider.
+    script.world.controller=Some(unknown);
+    assert_eq!(script.world.creation_primary_possessor(site,recipient),Some(unknown));
+    assert_eq!(script.world.creation_primary_possessor(site,unknown),Some(unknown));
+    assert_eq!(script.world.related_entity(site,EntityRelation::AiControlEntity,recipient),Some(0));
+}
+
+
+#[test]
+fn stock_recipient_hostility_uses_the_applying_actor_and_captured_room_rules() {
+    let contract: Json = serde_json::from_str(include_str!(
+        "../../../../fixtures/behavior/support-status-hostility-v1.json"
+    )).unwrap();
+    let graphs = Arc::new(GraphStore::from_json(&serde_json::to_vec(&json!({
+        "version":1,"missing":[],"bodies":{},"graphs":[],
+        "entities":{"0x02":{"name":"Synthetic recipient","graphs":[],"weapons":[]}}
+    })).unwrap()).unwrap());
+    let catalog = StockBotCatalog {
+        graphs, codecs:Arc::new(CodecTable::from_json(r#"{"classes":{}}"#).unwrap()),
+        mode:1, anim_timing:None,
+    };
+    for case in contract["cases"].as_array().unwrap() {
+        let bots = BotCatalog::from_json(&json!({
+            "heroes":{"0x01":{"name":"Synthetic recipient","body":"0x02","health":100}},
+            "maps":{"0x03":{"hints":{},"spawners":[
+                {"hero":"0x01","team":case["recipient_team"],"position":[1,0,0],
+                    "rotation":[0,0,0,1],"graphs":[]},
+                {"hero":"0x01","team":case["source_team"],"position":[2,0,0],
+                    "rotation":[0,0,0,1],"graphs":[]}
+            ]}}
+        }).to_string()).unwrap().make(3, |_| Default::default());
+        let recipient = bots[0].entity;
+        let source = bots[1].entity;
+        let mut script = StockBotScript::start(&catalog,&bots[0],10,BodyEntry::Initial).unwrap();
+        let mut room = RoomSimulation::new(bots).unwrap();
+        room.enable_spatial_queries(case["free_for_all"].as_bool().unwrap(),
+            Arc::new(super::super::tests::fixture_ground()),crate::script_graph::RoomSpatialNeeds::Queries);
+        script.world.spatial_frame = room.capture_spatial_frame(10).unwrap();
+        let site = Site {entity:recipient,instance:1,graph:1,node:Some(1)};
+        let expected = Some(case["hostile"].as_bool().unwrap());
+        assert_eq!(script.world.entities_hostile(site,source,recipient,false),expected,"{case}");
+        assert_eq!(script.world.entities_friendly(site,source,recipient,false),expected.map(|hostile|!hostile));
+        assert_eq!(script.world.entities_friendly(site,source,0,false),None);
+        assert_eq!(script.world.entities_friendly(site,source,0xa000_ffff,false),None);
+        assert_eq!(script.world.entities_friendly(site,source,recipient,true),None);
+        assert_eq!(script.world.entities_hostile(site,recipient,source,false),expected,"{case}");
+        assert_eq!(script.world.entities_hostile(site,recipient,recipient,false),Some(false));
+        assert_eq!(script.world.entities_hostile(site,source,0,false),Some(false));
+        assert_eq!(script.world.entities_hostile(site,source,0xa000_ffff,false),None);
+        assert_eq!(script.world.entities_hostile(Site {entity:recipient+77,..site},source,recipient,false),None);
+    }
 }

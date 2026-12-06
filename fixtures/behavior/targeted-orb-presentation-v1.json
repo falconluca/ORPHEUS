@@ -1,0 +1,37 @@
+{
+  "case_id": "targeted-orb-presentation-v1",
+  "build": 104319,
+  "source": "Synthetic three-player Practice Range scenario for authored targeted orb scripts.",
+  "players": [
+    {
+      "hero": "Zenyatta",
+      "team": 0
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 0,
+      "damage": 100
+    },
+    {
+      "hero": "Soldier: 76",
+      "team": 1
+    }
+  ],
+  "scenario": "Aim at the wounded teammate, cast Harmony, then aim at the opponent and cast Discord. Hold secondary fire to charge a full volley, then release. Repeat after changing targets.",
+  "checks": [
+    "The casting animation becomes active on the caster.",
+    "The selected target and in-flight or attached cosmetic orb remain bound to the intended entity.",
+    "The owner and observer receive the authored state and its referenced target.",
+    "Harmony heals only its eligible teammate.",
+    "The charged weapon publishes its accumulated volley and all projectile identities.",
+    "At the normal world-send cadence, lose the owner's first charged-orb create packet and still deliver all five native owner launches; both other viewers receive the primary orb plus five charged orbs.",
+    "Preserve native owner stack payloads and bindings from the shot's live context, including the final round whose providers retire before pose delivery."
+  ],
+  "original_client_acceptance": [
+    "Eligible allies and opponents show the authored targeting markers.",
+    "Hands animate the two casts.",
+    "The orb travels to and remains around the intended target.",
+    "Charged orbs appear around the caster and fire on release."
+  ],
+  "status": "Headless target selection, cast and flying cosmetic states, charged floating states and native projectile delivery verified. Original-client rendering and eligible-target markers still require manual acceptance."
+}

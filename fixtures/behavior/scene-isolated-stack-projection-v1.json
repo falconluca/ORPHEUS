@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "case_id": "scene-isolated-stack-projection-v1",
+  "input": {
+    "entity": 2684354881,
+    "graph": 45060,
+    "instance": 1,
+    "stale_variable": 27111,
+    "stale_value": 999
+  },
+  "expected": {
+    "independent_state": 0,
+    "unavailable_state": 1,
+    "diagnostic_retained": true,
+    "unavailable_value_omitted": true,
+    "shared_value_still_blocks": true,
+    "child_control_flow_still_blocks": true,
+    "whole_snapshot_still_blocks": true
+  },
+  "scope": "Rust headless projection contract. Synthetic identifiers and operands. Does not establish client rendering."
+}

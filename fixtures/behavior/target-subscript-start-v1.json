@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "build": 104319,
+  "scope": "Shared target-subscript startup and lifetime; synthetic graphs with relocated identifiers. Status application remains a separate entry.",
+  "input": {
+    "source": 4101,
+    "target": 4102,
+    "parameter": "0x0A40000000000070",
+    "value": 22.5,
+    "cases": [
+      {
+        "root": 6101,
+        "child": 6102,
+        "base": 0
+      },
+      {
+        "root": 7101,
+        "child": 7102,
+        "base": 19
+      }
+    ],
+    "base_value": 7.0
+  },
+  "expected": {
+    "start_source": 4101,
+    "entity_value": 22.5,
+    "after_detach": 7.0,
+    "status_application_runs_start": false
+  }
+}

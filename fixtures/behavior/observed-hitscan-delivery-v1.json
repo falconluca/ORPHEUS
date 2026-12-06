@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "case_id": "observed-hitscan-delivery-v1",
+  "source": 3221749760,
+  "graph": 28928,
+  "instance": 2,
+  "state": 3,
+  "activation": 5,
+  "launch": 4000,
+  "definition": 0,
+  "entity_count": 0,
+  "contracts": [
+    "deliver native channel2 weapon ShotRecord with no physical projectile",
+    "wait until exact source volley baseline is acknowledged",
+    "retain and retry dropped shot without creating or destroying entities",
+    "release frozen firing context immediately on shot ACK",
+    "bound pending hitscan views during missing acknowledgements"
+  ]
+}

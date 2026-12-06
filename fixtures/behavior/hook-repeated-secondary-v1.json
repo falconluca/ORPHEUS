@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "case_id": "roadhog.hook-repeated-secondary.v1",
+  "target_build": 104319,
+  "stationary_targets": [
+    "0xC0001001",
+    "0xC0001002",
+    "0xC0001005",
+    "0xC0001007",
+    "0xC0001008"
+  ],
+  "primary_target": "0xC0001002",
+  "input": {
+    "hook_frame": 85,
+    "setup_frame": 80,
+    "secondary_frames": [
+      180,
+      275
+    ],
+    "press_frames": 4,
+    "window_frames": 60,
+    "end_frame": 345,
+    "hook_range_m": 8,
+    "unhooked_weapon_range_m": 3,
+    "hook_button": 8,
+    "secondary_button": 2
+  },
+  "expected": {
+    "minimum_pull_m": 3,
+    "minimum_damage_each_secondary": 1,
+    "weapon_uses_ammo_each_time": true,
+    "same_living_body_before_each_secondary": true,
+    "received_health_matches_settled_each_window": true
+  },
+  "controls": [
+    "A Hook-only control has no secondary presses; preserve all NPC positions, routes, yaw and health.",
+    "A no-Hook case starts the caster at3m and presses the same secondary button at the same command frames.",
+    "Use live target position for aim; never aim at its old pre-Hook position.",
+    "Each press/release reaches actual UDP ingress and the native input ACK is captured.",
+    "Require a living admitted same-spawn body before each measured shot; a legitimate death is recorded separately from failed damage.",
+    "Record owner states, ammo53, pending timers, target health/filter/generation and physical plus received projectile lifetimes."
+  ],
+  "evidence": "The previous Hook gates check primary input recovery or command presence, not two post-Hook secondary damage windows. This fixture adds that exact missing lifecycle. Shot intervals are conservative test spacing, not an invented retail cooldown specification.",
+  "acceptance": "Headless actual input/health/wire regression; original-client retest remains separate.",
+  "rehook": {
+    "hook_frames": [
+      85,
+      885
+    ],
+    "secondary_frames": [
+      180,
+      980
+    ],
+    "end_frame": 1045,
+    "expectation": "The second Hook may pull zero distance because the same living bot is already in front. Require both contact damages and both settled/received M2 damage windows on the original generation."
+  },
+  "far": {
+    "range_m": 12,
+    "minimum_eye_range_m": 10,
+    "setup_before_second_m2": 270,
+    "modes": [
+      "far-no-hook",
+      "hook-far-secondary"
+    ],
+    "expectation": "Actual M2 input must create and fragment its distant orb, damage a living same-generation NPC and publish settled health. Only caster placement changes. The first M2 in hook-far-secondary remains near; the second is beyond10m eye range with clear LOS."
+  }
+}

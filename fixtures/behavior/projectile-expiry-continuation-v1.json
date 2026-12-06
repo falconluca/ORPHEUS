@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile-expiry-continuation.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "input": {
+    "parent_speed": 10.0,
+    "parent_lifetime": 0.02,
+    "parent_origin": [
+      0.0,
+      1.0,
+      0.25
+    ],
+    "parent_direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "parent_graph": 42,
+    "parent_instance": 7,
+    "child_fields": {
+      "m_projectileSpeed": 20.0,
+      "m_projectileLifetime": 0.3,
+      "m_numProjectilesPerShot": {
+        "$": "STUConfigVarInt",
+        "m_value": 2
+      },
+      "m_5EC1EB38": {
+        "$": "STU_613BDDB0",
+        "m_spread": {
+          "$": "STUConfigVarFloat",
+          "m_value": 0.0
+        },
+        "m_0D30E40C": [
+          {
+            "m_6425FFB9": {
+              "$": "STUConfigVarFloat",
+              "m_value": 0.0
+            },
+            "m_B19BD35D": {
+              "$": "STUConfigVarInt",
+              "m_value": 2
+            }
+          }
+        ]
+      },
+      "m_6396149F": {
+        "m_modifyHealth": {
+          "m_amount": {
+            "$": "STUConfigVarFloat",
+            "m_value": 7.0
+          }
+        }
+      }
+    },
+    "transition_profile": {
+      "$": "STU_DB5FDC79",
+      "m_756187FA": {
+        "$": "STUConfigVarBool",
+        "m_EE729DCB": 0,
+        "m_value": 1
+      },
+      "m_0E10C877": {
+        "$": "STUConfigVarInt",
+        "m_EE729DCB": 0,
+        "m_value": 180
+      },
+      "m_774BACB7": {
+        "$": "STUConfigVarInt",
+        "m_EE729DCB": 0,
+        "m_value": 180
+      }
+    }
+  },
+  "expected": {
+    "expiry_children": 2,
+    "physical_origin": [
+      0.0,
+      1.0,
+      0.45
+    ],
+    "parent_contact_children": 0,
+    "parent_wall_children": 0,
+    "max_children": 32,
+    "retain": [
+      "source_volley",
+      "launch_frame",
+      "target_policy",
+      "crossed_amplification",
+      "reflected_owner"
+    ],
+    "no_inherit": [
+      "parent_transport_token",
+      "script_entity",
+      "expiry_volley",
+      "stale_position",
+      "lifetime_elapsed"
+    ],
+    "unsupported_profile": "ordinary parent projectile remains admitted; no expiry continuation"
+  },
+  "manual_acceptance": [
+    "Original-client fragment visuals and sound remain manual acceptance."
+  ],
+  "profile_scope": "Conservative observed 104319 profile; individual DB5FDC79 trigger-field semantics remain unknown. Other profiles preserve the parent without enabling a new continuation."
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "target_build": 104319,
+  "evidence": "rust-headless-synthetic",
+  "catalog": {
+    "0x02E0000000002F01": {"name": "First", "class": "Damage", "body": "0x0400000000002F01"},
+    "0x02E0000000002F02": {"name": "Replacement", "class": "Tank", "body": "0x0400000000002F02"}
+  },
+  "before_controller_ack": [
+    {"controller": 2684354816, "hero": 207165582859054849},
+    {"controller": 2684354816, "hero": 207165582859054850},
+    {"controller": 2684355072, "hero": 207165582859054849},
+    {"controller": 2684354816, "hero": 207165582859054851}
+  ],
+  "selected": 207165582859054850
+}

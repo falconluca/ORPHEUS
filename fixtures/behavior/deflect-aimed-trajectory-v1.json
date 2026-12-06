@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "case_id": "combat.deflect-aimed-trajectory.v1",
+  "target_build": 104319,
+  "evidence": "Authored104319 Genji03A3:18 0EC57928 reflect1 angle90. A projectile changes combat owner and direction; transport token remains with initial launch. Reproduces live2ba223fc04 blocked-but-no-return report.",
+  "input": {
+    "shooter": [
+      0,
+      0,
+      -8
+    ],
+    "deflector": [
+      0,
+      0,
+      0
+    ],
+    "aimed_target": [
+      8,
+      0,
+      -8
+    ],
+    "deflector_yaw": 24576,
+    "speed": 60,
+    "damage": 250,
+    "wall_x": 3,
+    "ticks": 70
+  },
+  "expected": {
+    "shooter_damage": 0,
+    "deflector_damage": 0,
+    "redirected_target": "aimed_target",
+    "kill_credit": "deflector",
+    "loadout_preserved": true,
+    "wall_blocks_reflection": true,
+    "terminal_outcome_only_after_final_contact": true
+  },
+  "acceptance": "Synthetic full room combat regression, separate from native prepared-input and original-client projectile presentation acceptance."
+}

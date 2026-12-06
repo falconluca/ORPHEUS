@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "case_id": "winston-primal-knockback.v1",
+  "target_build": 104319,
+  "scope": "Prepared genuine Primal input, exact impulse queue count and target movement. Values are pinned to authored 00FE nodes 74/75; native policy remains under audit.",
+  "cast_frame": 85,
+  "fire_start": 165,
+  "fire_end": 174,
+  "end_frame": 365,
+  "authored": {
+    "graph": 254,
+    "damage_nodes": [
+      74,
+      75
+    ],
+    "raw_states": [
+      35,
+      36
+    ],
+    "damage_variable": 18451,
+    "expected_damage": 40,
+    "horizontal_knockback": 25,
+    "upward_knockback": 7,
+    "scale_variable": 10620,
+    "unresolved_native_flag": "m_9B350209"
+  },
+  "cases": [
+    {
+      "kind": "bot",
+      "airborne": false
+    },
+    {
+      "kind": "bot",
+      "airborne": true
+    },
+    {
+      "kind": "player",
+      "airborne": false
+    },
+    {
+      "kind": "player",
+      "airborne": true
+    },
+    {
+      "kind": "player",
+      "airborne": false,
+      "follow": true,
+      "fire_end": 620,
+      "end_frame": 650
+    },
+    {
+      "kind": "player",
+      "airborne": true,
+      "follow": true,
+      "jump_frame": 180,
+      "fire_end": 620,
+      "end_frame": 650
+    }
+  ],
+  "expected": {
+    "one_queued_impulse_per_damage_hit": true,
+    "no_same_frame_double_impulse": true,
+    "single_press_damage_hits": 1,
+    "native_physics_range_acceptance": "Open until compared with native knockback policy; do not reduce 25/7 by guess."
+  }
+}

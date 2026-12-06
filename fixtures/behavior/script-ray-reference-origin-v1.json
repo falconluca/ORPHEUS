@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "case_id": "script-ray-reference-origin-v1",
+  "evidence": "rust-headless-synthetic",
+  "scenario": "A TrackRay origin offset belongs to its explicit reference entity; a world-space origin stays absolute. The ray must end at its authored target, without a spurious ray from world zero.",
+  "input": {
+    "owner": 77,
+    "feet": [
+      10,
+      0,
+      -6
+    ],
+    "eye": [
+      10,
+      1.6,
+      -6
+    ],
+    "offset": [
+      0,
+      1,
+      0
+    ],
+    "end": [
+      25,
+      1,
+      -6
+    ]
+  },
+  "expected": {
+    "relative_origin": [
+      10,
+      1,
+      -6
+    ],
+    "world_origin": [
+      10,
+      1,
+      -6
+    ],
+    "eye_origin": [
+      10,
+      1.6,
+      -6
+    ]
+  },
+  "authored_regression": {
+    "build": 104319,
+    "graph": "0x05800000000001C9",
+    "node": 47,
+    "reference_field": "m_56B8547E",
+    "origin_field": "m_3BC31C57"
+  },
+  "original_client_acceptance": [
+    "Hook pulls a recipient without a line-of-sight test against unrelated geometry near the map origin."
+  ]
+}

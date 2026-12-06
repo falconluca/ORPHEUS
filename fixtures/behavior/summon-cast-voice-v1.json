@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "case_id": "summon-cast-voice-v1",
+  "build": 104319,
+  "hero": "Ashe",
+  "stimulus": "0x0EE0000000000A56",
+  "scenario": "Join the Practice Range using the default skin. Press ultimate without charge, then fill the meter, cast once and press again. Decode the reliable voice cue addressed to the owner and verify the exact line selected by the speaker's stock VoiceSet.",
+  "expected_cast_calls": 1
+}

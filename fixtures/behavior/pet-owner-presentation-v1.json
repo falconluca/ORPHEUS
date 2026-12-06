@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-owner-presentation-v1",
+  "build": 104319,
+  "scenario": "An ordinary attached pet with an authored native owner component publishes its caster on creation even without AI or a landed-projectile template. Missing and explicitly absent metadata do not invent a component. Its authored graph also reaches the scene projection without AI or a separate PlayScript.",
+  "bundle": {
+    "version": 1,
+    "bodies": {},
+    "entities": {
+      "0x0400000000007101": {
+        "hero": null,
+        "name": "synthetic ordinary pet",
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "manager": null,
+        "weapons": [],
+        "pet_component_absent": false
+      },
+      "0x0400000000007102": {
+        "hero": null,
+        "name": "synthetic ordinary pet",
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "manager": null,
+        "weapons": [],
+        "pet_component_absent": true
+      },
+      "0x0400000000007103": {
+        "hero": null,
+        "name": "synthetic ordinary pet",
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "manager": null,
+        "weapons": []
+      }
+    },
+    "graphs": [
+      {
+        "index": 1,
+        "items": 2,
+        "states": [
+          1
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 2,
+          "m_statesBitCount": 1,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "class": "STUStatescriptState",
+            "state": 0,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_beginPlug": {
+                "$": "STUStatescriptInputPlug",
+                "links": []
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "missing": []
+  },
+  "cases": [
+    {
+      "definition": "0x0400000000007101",
+      "owner_component": true
+    },
+    {
+      "definition": "0x0400000000007102",
+      "owner_component": false
+    },
+    {
+      "definition": "0x0400000000007103",
+      "owner_component": false
+    }
+  ],
+  "prepared_104319": {
+    "hero": "Reinhardt",
+    "definition": "0x040000000000011A",
+    "graph": 9652,
+    "owner_graph": 149,
+    "owner_pet_state": 17,
+    "health": 1600,
+    "hold_windows": [
+      [
+        85,
+        155
+      ],
+      [
+        200,
+        240
+      ]
+    ],
+    "client_acceptance": "pending"
+  }
+}

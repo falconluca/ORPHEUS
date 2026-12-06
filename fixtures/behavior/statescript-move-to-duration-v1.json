@@ -1,0 +1,483 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.move-to-duration-contact.v1",
+  "target_build": 104319,
+  "scope": "Synthetic production VM and persistent projectile actor travel; arrival/blocked lifecycle, expiry and initial floor overlap with a wall or ceiling ahead. Native rendering remains manual.",
+  "evidence": {
+    "native_registration": "104319 RVA158D38B adds6D6BA94D at140;158D411 binds7D5499A6(m_speed)148;158D49B binds5BEFF040(duration)150;158D521 binds717EAFE7(acceleration)158. C# reference omits the new field.",
+    "consumer": "D33A60 computes distance/duration into targetSpeed+68;C490F0 consumes speed*dt;C4F7C0 reports stop4 or block2;D325F0 routes native completion.",
+    "initial_overlap": "Native sweep options hit_touching=false/shrink=false reject initial overlap in contact_sweep.rs; callers retain the nearest returned hit. The ceiling lies inside the first simulation step."
+  },
+  "input": {
+    "start": [
+      0,
+      1,
+      0
+    ],
+    "target": [
+      2,
+      1,
+      0
+    ],
+    "duration": 0.2,
+    "radius": 0.01,
+    "wall_x": 1.0,
+    "expiry_ticks": 4,
+    "overlapped_floor_y": 0.995,
+    "ceiling_y": 1.12
+  },
+  "placements": [
+    {
+      "graph": 29041,
+      "definition": 288230376151740785,
+      "move_raw": 0,
+      "move_pos": 1
+    },
+    {
+      "graph": 29042,
+      "definition": 288230376151740786,
+      "move_raw": 2,
+      "move_pos": 3
+    }
+  ],
+  "bundle": {
+    "version": 1,
+    "graphs": [
+      {
+        "index": 29041,
+        "items": 6,
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 0,
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ],
+                  [
+                    5,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "class": "STUStatescriptStateMoveTo",
+            "state": 0,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_ADEB6E05": 0,
+              "m_B060F688": 0,
+              "m_speed": null,
+              "m_84D349FB": {
+                "$": "STUConfigVarBool",
+                "m_value": 0
+              },
+              "m_865F3D01": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 2,
+                  "Y": 1,
+                  "Z": 0
+                }
+              },
+              "m_5BEFF040": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.2
+              },
+              "m_717EAFE7": {
+                "$": "STUConfigVarInt",
+                "m_value": 999
+              },
+              "m_onEndPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    2,
+                    "m_inPlug"
+                  ]
+                ]
+              },
+              "m_onFinishedPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    3,
+                    "m_inPlug"
+                  ]
+                ]
+              },
+              "m_onAbortPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    4,
+                    "m_inPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 2,
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8171,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          },
+          {
+            "pos": 3,
+            "uid": 3,
+            "rid": 3,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8172,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          },
+          {
+            "pos": 4,
+            "uid": 4,
+            "rid": 4,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8173,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          },
+          {
+            "pos": 5,
+            "uid": 5,
+            "rid": 5,
+            "remote": -1,
+            "class": "STUStatescriptStateWait",
+            "state": 1,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_ADEB6E05": 0,
+              "m_timeout": 10.0
+            }
+          }
+        ],
+        "states": [
+          1,
+          5
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 3,
+          "m_remoteSyncNodesBitCount": 1,
+          "m_syncVarsBitCount": 1
+        }
+      },
+      {
+        "index": 29042,
+        "items": 8,
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 0
+            }
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 0,
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    3,
+                    "m_beginPlug"
+                  ],
+                  [
+                    2,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 2,
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "class": "STUStatescriptStateWait",
+            "state": 0,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_ADEB6E05": 0,
+              "m_timeout": 10.0
+            }
+          },
+          {
+            "pos": 3,
+            "uid": 3,
+            "rid": 3,
+            "remote": -1,
+            "class": "STUStatescriptStateMoveTo",
+            "state": 2,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_ADEB6E05": 0,
+              "m_B060F688": 0,
+              "m_speed": null,
+              "m_84D349FB": {
+                "$": "STUConfigVarBool",
+                "m_value": 0
+              },
+              "m_865F3D01": {
+                "$": "STUConfigVarVec3",
+                "m_value": {
+                  "X": 2,
+                  "Y": 1,
+                  "Z": 0
+                }
+              },
+              "m_5BEFF040": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.2
+              },
+              "m_717EAFE7": {
+                "$": "STUConfigVarInt",
+                "m_value": 999
+              },
+              "m_onEndPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    5,
+                    "m_inPlug"
+                  ]
+                ]
+              },
+              "m_onFinishedPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    6,
+                    "m_inPlug"
+                  ]
+                ]
+              },
+              "m_onAbortPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    7,
+                    "m_inPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 4,
+            "uid": 4,
+            "rid": 4,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 0
+            }
+          },
+          {
+            "pos": 5,
+            "uid": 5,
+            "rid": 5,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8171,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          },
+          {
+            "pos": 6,
+            "uid": 6,
+            "rid": 6,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8172,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          },
+          {
+            "pos": 7,
+            "uid": 7,
+            "rid": 7,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 8173,
+                "m_60DB8F99": 1
+              },
+              "m_value": 1
+            }
+          }
+        ],
+        "states": [
+          2,
+          null,
+          3
+        ],
+        "entries": [
+          1
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 4,
+          "m_statesBitCount": 3,
+          "m_remoteSyncNodesBitCount": 1,
+          "m_syncVarsBitCount": 1
+        }
+      }
+    ],
+    "bodies": {},
+    "persistent_projectiles": {
+      "0x0400000000007171": {
+        "graphs": [
+          {
+            "graph": 29041,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "components": [
+          "STUStatescriptComponent"
+        ]
+      },
+      "0x0400000000007172": {
+        "graphs": [
+          {
+            "graph": 29042,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "components": [
+          "STUStatescriptComponent"
+        ]
+      }
+    },
+    "missing": []
+  }
+}

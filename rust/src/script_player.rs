@@ -2,6 +2,7 @@
 
 mod charge;
 mod lifecycle;
+mod owner_walk;
 mod world;
 
 #[cfg(test)]
@@ -12,7 +13,7 @@ use std::{collections::BTreeSet, io, sync::Arc};
 #[cfg(test)]
 use serde_json::Value as Json;
 
-pub(crate) use self::lifecycle::PlayerBodyRuntime;
+pub(crate) use self::lifecycle::{DetachedBodyPresentation, PlayerBodyRuntime};
 use self::world::BodyWorld;
 pub(crate) use self::world::{DeadeyeScene, DeadeyeTarget, ViewSubject};
 #[cfg(test)]
@@ -25,17 +26,22 @@ use crate::{
     game_instance::{RETAIL_QUANTA, TeamMemberCounts},
     game_pools::{BODY_GRAPH, FALLBACK_POOLS, HealthPools},
     game_projectiles::ProjectileLeases,
-    game_replication::{OwnerBodyRuntime, OwnerRoomActivity},
+    game_replication::OwnerRoomActivity,
     script_codecs::CodecTable,
     script_graph::GraphStore,
     script_init::{Component, InitFault, MAX_INIT_WORK, Root, TargetTagEffects},
-    script_snapshot_wire::{SnapshotError, View},
     script_wire::Variables,
     vitals::Vitals,
     world::Movement,
 };
 #[cfg(test)]
-use crate::{game_heroes::SOLDIER, script_init::World, script_runtime::FRAME_MS};
+use crate::{
+    game_heroes::SOLDIER,
+    game_replication::OwnerBodyRuntime,
+    script_init::World,
+    script_runtime::FRAME_MS,
+    script_snapshot_wire::{SnapshotError, View},
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct OwnerBodySpawn {
@@ -53,9 +59,13 @@ pub(crate) struct OwnerBodySpawn {
 
 #[derive(Clone, Default)]
 pub(crate) struct OwnerBodySetup {
+    pub resume_root_flag: Option<(u32, u32)>,
     pub team_member_counts: Option<TeamMemberCounts>,
     pub spatial_frame: Option<Arc<RoomSpatialFrame>>,
     pub room_activity: Option<OwnerRoomActivity>,
+    /// The body's mover values: the hook promotion measures the lip with
+    /// these and no other numbers.
+    pub mover_settings: crate::mover_settings::MoverSettings,
 }
 
 pub(crate) struct PlayerBodyFactory {
@@ -69,7 +79,12 @@ pub(crate) struct PlayerBodyFactory {
     pools: Option<HealthPools>,
     target_tags: Option<BTreeSet<u64>>,
     controller_on_fire: bool,
+    /// The reference component policy (`Component.strict`); the owner
+    /// stream may be prepared under the normal policy (see
+    /// `script_expr::Context::strict`).
+    strict: bool,
     charge_route: charge::ChargeRoute,
+    anim_timing: Option<Arc<crate::anim_timing::AnimationTiming>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -88,8 +103,10 @@ pub(crate) enum OwnerBodyPreparationError {
     CompatibilityChargeRoot(u32),
     #[error(transparent)]
     Start(#[from] OwnerBodyStartupError),
+    #[cfg(test)]
     #[error(transparent)]
     Projection(SnapshotError),
+    #[cfg(test)]
     #[error(transparent)]
     Encoding(SnapshotError),
 }
@@ -123,6 +140,12 @@ impl PlayerBodyFactory {
             .bodies()
             .get(&hero.body)
             .filter(|body| body.hero.as_deref().and_then(parse_guid) == Some(hero.guid))
+            .or_else(|| {
+                graphs.entity_body(hero.body).filter(|body| {
+                    body.hero.is_none()
+                        || body.hero.as_deref().and_then(parse_guid) == Some(hero.guid)
+                })
+            })
             .ok_or(OwnerBodyPreparationError::MissingBody)?;
         let mut roots = crate::script_init::player_roots(body, &graphs)
             .map_err(OwnerBodyPreparationError::RootLayout)?;
@@ -148,9 +171,26 @@ impl PlayerBodyFactory {
                 return Err(OwnerBodyPreparationError::AuthoredChargeRoot(graph));
             }
         }
+        let pools = if body.hero.is_none() || pools.is_none() {
+            crate::game_pools::authored_pools(&graphs, body)
+                .ok()
+                .flatten()
+                .or(pools)
+        } else {
+            pools
+        };
         let health = pools.unwrap_or(FALLBACK_POOLS).total();
         let variables = crate::script_init::player_entity_variables(body, health, health);
-        let target_tags = body.target_tags.clone();
+        let target_tags = body.target_tags.clone().or_else(|| {
+            if body.hero.is_some() {
+                return None;
+            }
+            graphs
+                .bodies()
+                .values()
+                .find(|primary| primary.hero.as_deref().and_then(parse_guid) == Some(hero.guid))
+                .and_then(|primary| primary.target_tags.clone())
+        });
         let charge_route = charge::ChargeRoute::prepare(body, mode, &roots)?;
         Ok(Self {
             graphs,
@@ -163,10 +203,39 @@ impl PlayerBodyFactory {
             pools,
             target_tags,
             controller_on_fire,
+            // The reference production default: `Component.__init__` keeps
+            // the compatibility (normal) policy, and strict is the opt-in
+            // for mission reconstruction. The owner stream follows the
+            // reference production policy; harnesses that must fail loud
+            // opt in with `with_strict(true)`.
+            strict: false,
             charge_route,
+            anim_timing: None,
         })
     }
 
+    /// Chooses the reference component policy for the owner stream: `strict`
+    /// true keeps unresolved natives and unmodeled state classes loud reports
+    /// (the reference mission-reconstruction opt-in); `strict` false (the
+    /// reference production default, `Component.__init__`) applies its
+    /// fallbacks: typed-null natives and plain base lifecycle. See
+    /// `script_expr::Context::strict`. Test lanes pin either side; the
+    /// production stream uses the reference default.
+    #[cfg(test)]
+    pub(crate) fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    pub(crate) fn with_anim_timing(
+        mut self,
+        anim_timing: Option<Arc<crate::anim_timing::AnimationTiming>>,
+    ) -> Self {
+        self.anim_timing = anim_timing;
+        self
+    }
+
+    #[cfg(test)]
     pub(crate) fn probe_startup(
         &self,
         spawn: OwnerBodySpawn,
@@ -196,7 +265,11 @@ impl PlayerBodyFactory {
         controller_on_fire: bool,
         probe: (OwnerBodySpawn, OwnerBodySetup),
     ) -> Result<Self, OwnerBodyPreparationError> {
-        let factory = Self::from_body(graphs, codecs, mode, hero, pools, controller_on_fire)?;
+        // Test preparation exercises the reference's strict reconstruction
+        // mode; lanes that want the production policy build their factory
+        // from `from_body` directly and opt in explicitly.
+        let factory = Self::from_body(graphs, codecs, mode, hero, pools, controller_on_fire)?
+            .with_strict(true);
         factory.probe_startup(probe.0, probe.1)?;
         Ok(factory)
     }
@@ -246,6 +319,8 @@ impl PlayerBodyFactory {
             throttles: [0; 2],
             mode: self.mode,
             hero: self.hero,
+            body_definition: self.body,
+            anim_timing: self.anim_timing.clone(),
             vitals: if has_authored_pools {
                 Vitals::empty()
             } else {
@@ -253,36 +328,74 @@ impl PlayerBodyFactory {
             },
             pool_types_known: self.pools.is_some() || has_authored_pools,
             target_tags: self.target_tags.clone(),
-            model_hardpoints: self
-                .graphs
-                .bodies()
-                .get(&self.body)
-                .and_then(|body| body.model_hardpoints(spawn.skin)),
+            command_views: Default::default(),
+            wheel_cosmetics: Default::default(),
+            model_hardpoints: self.graphs.bodies().get(&self.body).and_then(|body| {
+                body.model_geometry(spawn.skin)
+                    .or_else(|| {
+                        body.has_only_stock_model_hardpoints()
+                            .then(|| body.model_geometry(0))
+                            .flatten()
+                    })
+                    .or_else(|| (!body.has_model_hardpoints()).then(Arc::default))
+            }),
             target_tag_effects: TargetTagEffects::default(),
             controller_on_fire: self.controller_on_fire,
             defenders: Arc::default(),
             sightings: Vec::new(),
             sighting_source: None,
             death_source: None,
-            cinematic_aim: None,
+            cinematic_aim: Default::default(),
             facing_claims: Default::default(),
             deadeye_scene: DeadeyeScene::default(),
             velocity_changes: Vec::new(),
             scripted_motion: None,
+            // Filled from the mover on the first posed step; the trace can
+            // only launch from a commanded button edge.
+            collision_category: 0,
+            mover_settings: setup.mover_settings,
+            voice_variant_counter: 0,
+            voice_cooldowns: Default::default(),
+            pet_positions: Default::default(),
+            pending_room_pets: Default::default(),
+            spawned_possessables: Default::default(),
+            pending_body_swap: None,
+            started_abilities: 0,
+            combat_mods: Default::default(),
+            deflect: Default::default(),
+            wall_contacts: Default::default(),
+            recall_history: Default::default(),
+            active_auras: Default::default(),
+            ball_roll_speed: None,
         };
-        let mut component = Component::start(
+        let mut roots = self.roots.clone();
+        let resume_instance = setup.resume_root_flag.and_then(|(graph, flag)| {
+            roots.iter().find(|root| root.graph == graph).map(|root| (root.id, flag))
+        });
+        if let Some((graph, flag)) = setup.resume_root_flag {
+            for root in roots.iter_mut().filter(|root| root.graph == graph) {
+                root.variables.insert(flag, crate::script_wire::Value::Bool(true));
+            }
+        }
+        let mut component = Component::start_with_public_schema_policy(
             Arc::clone(&self.graphs),
             spawn.entity,
             self.variables.clone(),
-            self.roots.clone(),
+            roots,
             spawn.frame,
             &mut world,
-            MAX_INIT_WORK,
+            (MAX_INIT_WORK, self.strict),
         )
         .map_err(OwnerBodyStartupError::VmInitialize)?;
         component
             .advance_frame(spawn.frame, &mut world)
             .map_err(OwnerBodyStartupError::FirstFrame)?;
+        if let Some((instance, flag)) = resume_instance {
+            // The initial Call Mech branch has been skipped. A subsequent real cast
+            // must be allowed to place a mech using the pilot's normal graph.
+            component.set_instance_variable(instance, flag, crate::script_wire::Value::Bool(false), &mut world)
+                .map_err(OwnerBodyStartupError::FirstFrame)?;
+        }
         world.vitals.clear_changed();
         let modifiers = component
             .movement_modifiers(&mut world)
@@ -304,7 +417,9 @@ impl PlayerBodyFactory {
             modifiers,
             leases,
             frame: spawn.frame,
+            wheel_delivery_frame: spawn.frame,
             charge_binding: self.charge_route.bind(self.mode, self.hero),
+            ult_charge_scale: 1.0,
         };
         runtime
             .sync_charge_admission(true)

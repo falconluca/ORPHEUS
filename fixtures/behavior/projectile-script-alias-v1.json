@@ -1,0 +1,20 @@
+{
+  "case_id": "projectile-script-alias-v1",
+  "input": {
+    "actor": 31,
+    "wire_entity": 47,
+    "creator": 53
+  },
+  "contract": [
+    "A projectile VM is never created as a second visible entity.",
+    "Each acknowledged native alias receives its own self-bound variables, state payloads and captured effects.",
+    "The creator and unrelated entity identities remain unchanged.",
+    "A new alias cannot mutate another alias or the authoritative snapshot."
+  ],
+  "client_acceptance": "Wick, explosion location and animations remain manual original-client acceptance.",
+  "lifecycle": {
+    "shot_frame": 100,
+    "physical_bound": 2,
+    "script_finishes": 150
+  }
+}

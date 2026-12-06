@@ -1,7 +1,10 @@
 use std::{fs, path::Path, process::Command};
 
 use orpheus::{
-    runtime::{BNET_DESCRIPTORS, LOBBY_RUNTIME_DATA, MATCH_RUNTIME_DATA},
+    runtime::{
+        BNET_DESCRIPTORS, JUNKENSTEIN_MAP_WORLD, JUNKENSTEIN_NPCS, LOBBY_RUNTIME_DATA,
+        MATCH_RUNTIME_DATA,
+    },
     server::{Server, ServerConfig},
 };
 
@@ -16,10 +19,36 @@ fn check(root: &Path) -> std::process::Output {
 
 fn seed_data_files(root: &Path) {
     let data = root.join("data");
-    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(data.join("junkenstein")).unwrap();
     for path in LOBBY_RUNTIME_DATA.iter().chain(MATCH_RUNTIME_DATA) {
-        fs::write(data.join(path), []).unwrap();
+        let bytes = if *path == "game_movers_174.json" {
+            br#"{"0x0400000000000001":{}}"#.as_slice()
+        } else {
+            b"".as_slice()
+        };
+        fs::write(data.join(path), bytes).unwrap();
     }
+    fs::write(root.join(JUNKENSTEIN_MAP_WORLD), b"{\"version\":1}").unwrap();
+    fs::write(
+        root.join(JUNKENSTEIN_NPCS),
+        br#"{"format_version":1,"definitions":[{"key":"1","hero":"0x02E0000000000001","body":"0x0400000000000001","name":"Fixture","health":100}]}"#,
+    )
+    .unwrap();
+}
+
+#[cfg(not(feature = "lua-debug"))]
+#[test]
+fn default_binary_rejects_lua_override_before_runtime_validation() {
+    let output = Command::new(env!("CARGO_BIN_EXE_orpheus_server"))
+        .args(["--ai-script", "patrol.lua"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("--features lua-debug")
+    );
 }
 
 #[test]
@@ -48,7 +77,13 @@ fn check_runtime_checks_signing_length_without_reading_runtime_payloads() {
         fs::create_dir(root.join(path)).unwrap();
     }
     seed_data_files(root);
-    for path in [BNET_DESCRIPTORS, "collision/0688.col"] {
+    for path in [
+        BNET_DESCRIPTORS,
+        "collision/0688.col",
+        "collision/0688.rays.col",
+        "collision/06C9.col",
+        "collision/06C9.rays.col",
+    ] {
         fs::write(root.join(path), []).unwrap();
     }
 
@@ -68,6 +103,15 @@ fn check_runtime_checks_signing_length_without_reading_runtime_payloads() {
             .unwrap()
             .contains("Runtime file presence and signing input length checks passed.")
     );
+    let graphs = Command::new(env!("CARGO_BIN_EXE_orpheus_server"))
+        .args(["--check-runtime-graphs", "--runtime"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(
+        !graphs.status.success(),
+        "an empty graph bundle passed the graph loader"
+    );
 }
 
 #[test]
@@ -85,6 +129,9 @@ fn server_loads_the_graph_bundle_enriched_by_the_runtime_packer() {
         fs::create_dir_all(source.join(path)).unwrap();
     }
     fs::write(source.join("cache/collision/0688.col"), []).unwrap();
+    fs::write(source.join("cache/collision/0688.rays.col"), []).unwrap();
+    fs::write(source.join("cache/collision/06C9.col"), []).unwrap();
+    fs::write(source.join("cache/collision/06C9.rays.col"), []).unwrap();
     fs::write(source.join("ow174").join(BNET_DESCRIPTORS), []).unwrap();
     let graph_bundle = "data/game_graphs_174.json.gz";
     let mut encoder = GzEncoder::new(
@@ -112,6 +159,9 @@ fn server_loads_the_graph_bundle_enriched_by_the_runtime_packer() {
                         </d:array>
                     </STUTargetTagComponent>
                 </STUTargetTagComponent>
+                <STUCharacterMoverComponent>
+                    <STUCharacterMoverComponent d:name="dragon:value" m_1972C687="4" m_7A70E3E3="1" m_4A576BC2="1" m_03E04168="4" m_915FF368="1" m_D97B3735="1" m_6B7FDB90="1" m_E54438F7="1" m_AEBAD1B0="1" m_08FFAA0A="1" m_CFD3E635="1" m_61D6B4E9="1" m_19452F15="1" m_B470B8DA="1" m_AA6F4CE1="1" m_0DDD18C3="1" m_DAA0618B="1" m_E631BA84="1" m_E0A0FE25="1" m_6F25AA23="1" m_4E03E892="1" m_142DA8D4="1" m_031FE7EE="1" m_8895A9C8="1" m_EC289987="1" m_C2C40969="1" m_B74245E8="1" m_975F21A5="1" m_B99EC983="1" m_CEF4898C="1"/>
+                </STUCharacterMoverComponent>
             </d:map>
         </STUEntityDefinition>"#,
     )

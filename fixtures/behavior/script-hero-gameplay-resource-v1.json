@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "case_id": "script-hero-gameplay-resource-v1",
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "source": {
+    "basis": "Invented hero/body pairs exercise the native CE7B80 primary-body selector and 1B85C30 literal entity-resource path without game assets."
+  },
+  "native_evidence": {
+    "mapped_source_sha256": "3bd5d6577e21411adb45d6c102cc0406b35f739c74b24c3e398a728b3bbd1e9d",
+    "selector": "STU_94AED9DC",
+    "evaluator_rva": "0xCE7B80",
+    "literal_alias": "STU_43CF7A79",
+    "literal_evaluator_rva": "0x1B85C30",
+    "hero_field": "m_gameplayEntity"
+  },
+  "pairs": [
+    {
+      "hero": "0x02E0000000000701",
+      "body": "0x0400000000007101"
+    },
+    {
+      "hero": "0x02E0000000000702",
+      "body": "0x0400000000007102"
+    }
+  ],
+  "unknown_hero": "0x02E00000000007FF",
+  "literal": "0x0400000000007201",
+  "failed_lookup_initial_value": 73,
+  "setvar_initial_value": 0
+}

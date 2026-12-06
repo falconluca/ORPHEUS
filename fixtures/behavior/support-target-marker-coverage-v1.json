@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "case_id": "support-target-marker-coverage.prepared.v1",
+  "build": 104319,
+  "scenario": "Aim at a friendly or hostile player and each Practice Range bot body class, then compare level and torso aim. Record authored eligibility, line of sight and target selection before changing any filter.",
+  "casters": [
+    {
+      "hero": "Zenyatta",
+      "selectors": [
+        {
+          "graph": 755,
+          "target_team": 0
+        },
+        {
+          "graph": 374,
+          "target_team": 1
+        }
+      ]
+    },
+    {
+      "hero": "Ana",
+      "selectors": [
+        {
+          "graph": 2974,
+          "target_team": 0
+        }
+      ]
+    },
+    {
+      "hero": "Brigitte",
+      "selectors": [
+        {
+          "graph": 3805,
+          "target_team": 0
+        }
+      ]
+    }
+  ],
+  "acceptance": "Headless selector/presentation evidence only. Real client indicator rendering remains a separate manual observation."
+}

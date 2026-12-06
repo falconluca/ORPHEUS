@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "case_id": "view-target-capsule-cone.v1",
+  "target_build": 104319,
+  "scope": "Synthetic cone/capsule intersection controls; unchanged authored aperture/range/LOS.",
+  "input": {
+    "range": 30,
+    "aperture_degrees": 10,
+    "source_feet": [
+      0,
+      0,
+      0
+    ],
+    "source_eye": [
+      0,
+      1.55,
+      0
+    ],
+    "offset": [
+      0,
+      0,
+      0
+    ],
+    "height": 2,
+    "radius": 0.5,
+    "eye": 1.55
+  },
+  "cases": [
+    {
+      "name": "near_capsule_tangent_at_feet",
+      "feet": [
+        0,
+        0,
+        1.8
+      ],
+      "admit": true
+    },
+    {
+      "name": "near_capsule_intersection",
+      "feet": [
+        0,
+        -0.1,
+        1.8
+      ],
+      "admit": true
+    },
+    {
+      "name": "inside_cone_with_offset",
+      "feet": [
+        0.35,
+        0,
+        1.8
+      ],
+      "admit": true
+    },
+    {
+      "name": "outside_narrow_cone",
+      "feet": [
+        0.85,
+        0,
+        1.8
+      ],
+      "admit": false
+    },
+    {
+      "name": "behind_camera",
+      "feet": [
+        0,
+        0,
+        -1.8
+      ],
+      "admit": false
+    },
+    {
+      "name": "out_of_range",
+      "feet": [
+        0,
+        0,
+        32
+      ],
+      "admit": false
+    }
+  ]
+}

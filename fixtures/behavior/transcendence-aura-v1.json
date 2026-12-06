@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "case_id": "transcendence-aura-v1",
+  "build": 104319,
+  "scenario": "A Zenyatta with a full ultimate meter stands near a wounded ally and an opposing player. A second wounded ally is outside the aura. Use Q, move the near ally out of the aura, then let the far ally enter. Try to damage both the caster and an ally, and try the same damage again after expiry.",
+  "radius": 10,
+  "seconds": 6,
+  "healing_per_second": 300,
+  "damage_probe": 35
+}

@@ -18,6 +18,10 @@ const THROTTLE_BACKWARD: u8 = 18;
 const THROTTLE_LATERAL: u8 = 19;
 pub const JUMP_INTENT: u8 = 20;
 pub const CROUCH_INTENT: u8 = 21;
+pub const VELOCITY_MAGNITUDE: u8 = 32;
+pub const VELOCITY_HORIZONTAL: u8 = 33;
+pub const VELOCITY_Y: u8 = 34;
+pub const VELOCITY_JUMP_RATIO: u8 = 35;
 pub const LAND_LIMIT: u8 = 36;
 pub(crate) const CAP_TINY: f64 = 1.1920929e-5;
 
@@ -39,14 +43,10 @@ const GROUND_DECEL: usize = 16;
 pub(crate) const COLLISION: u8 = 22;
 const STEP_DOWN: usize = 38;
 
-pub use orpheus_statescript::script_modifiers::{Modifier, ModifierKey, Operation};
+pub use orpheus_statescript::script_modifiers::{
+    DirectionModifier, Modifier, ModifierKey, Operation,
+};
 pub(crate) use orpheus_statescript::script_modifiers::{SPEED_SLOT, narrow};
-
-#[derive(Clone, Copy, Debug)]
-pub struct DirectionModifier {
-    pub operation: Operation,
-    pub value: [f32; 3],
-}
 
 fn throttle_length(right: f32, forward: f32) -> f32 {
     let squared = right * right + forward * forward;
@@ -104,15 +104,24 @@ pub fn directed_throttles(
     [angle.sin() * length, angle.cos() * length]
 }
 
+#[derive(Clone, Debug)]
 struct Interval {
     modifier: Modifier,
     start: u32,
     end: Option<u32>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug)]
+struct DirectionInterval {
+    modifier: DirectionModifier,
+    start: u32,
+    end: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct ModifierTimeline {
     intervals: BTreeMap<ModifierKey, Interval>,
+    directions: BTreeMap<ModifierKey, DirectionInterval>,
 }
 
 impl ModifierTimeline {
@@ -146,6 +155,41 @@ impl ModifierTimeline {
         }
     }
 
+    pub fn track_directions(
+        &mut self,
+        frame: u32,
+        active: &BTreeMap<ModifierKey, DirectionModifier>,
+    ) {
+        let next = frame.wrapping_add(1);
+        self.directions.retain(|key, interval| {
+            if interval.end.is_some_and(|end| reached(frame, end)) {
+                return false;
+            }
+            if !active.contains_key(key) {
+                interval.end.get_or_insert(next);
+            }
+            true
+        });
+        for (&key, &modifier) in active {
+            let interval = self.directions.entry(key).or_insert(DirectionInterval {
+                modifier,
+                start: next,
+                end: None,
+            });
+            if interval.end.take().is_some() {
+                interval.start = next;
+                interval.modifier = modifier;
+            } else {
+                interval.modifier.value = modifier.value;
+                interval.modifier.priority = modifier.priority;
+            }
+        }
+    }
+
+    pub fn clear_directions(&mut self) {
+        self.directions.clear();
+    }
+
     pub fn at(&self, frame: u32) -> ActiveModifiers {
         let mut active: Vec<_> = self
             .intervals
@@ -166,7 +210,30 @@ impl ModifierTimeline {
             };
             priority.then_with(|| right_age.cmp(left_age))
         });
-        ActiveModifiers(active)
+        let mut directions: Vec<_> = self
+            .directions
+            .values()
+            .filter_map(|interval| {
+                let age = frame_distance(frame, interval.start);
+                (age < FRAME_HALF && interval.end.is_none_or(|end| !reached(frame, end)))
+                    .then_some((age, interval.modifier))
+            })
+            .collect();
+        directions.sort_by(|(left_age, left), (right_age, right)| {
+            let priority = if left.priority == right.priority {
+                Ordering::Equal
+            } else {
+                left.priority.total_cmp(&right.priority)
+            };
+            priority.then_with(|| right_age.cmp(left_age))
+        });
+        ActiveModifiers {
+            scalars: active,
+            directions: directions
+                .into_iter()
+                .map(|(_, modifier)| modifier)
+                .collect(),
+        }
     }
 }
 
@@ -175,11 +242,14 @@ fn reached(frame: u32, boundary: u32) -> bool {
 }
 
 #[derive(Default)]
-pub struct ActiveModifiers(Vec<(u32, Modifier)>);
+pub struct ActiveModifiers {
+    scalars: Vec<(u32, Modifier)>,
+    directions: Vec<DirectionModifier>,
+}
 
 impl ActiveModifiers {
     pub fn intent(&self, index: u8, base: f64) -> f64 {
-        self.0
+        self.scalars
             .iter()
             .map(|(_, modifier)| *modifier)
             .filter(|modifier| modifier.index == index)
@@ -190,9 +260,62 @@ impl ActiveModifiers {
         self.intent(COLLISION, f64::from(base.character_collision)) > CAP_TINY
     }
 
+    /// Apply continuous per-tick velocity modifiers (retail slots 32..=35:
+    /// 3D speed, horizontal speed, vertical velocity, jump-ratio velocity).
+    /// E.g. Wrecking Ball Piledriver `160A:STU_316CFEF2_5` sets slot 34 = -98.0
+    /// and slot 33 = 0.0 to slam straight downward.
+    pub(crate) fn apply_velocity(&self, velocity: &mut [f64; 3], jump_speed: f64) {
+        for &(_, modifier) in &self.scalars {
+            match modifier.index {
+                VELOCITY_MAGNITUDE => {
+                    let speed = velocity[0].hypot(velocity[1]).hypot(velocity[2]);
+                    let next = modifier.apply(speed).max(0.0);
+                    if speed > 1e-6 && next.is_finite() {
+                        let scale = next / speed;
+                        velocity[0] = narrow(velocity[0] * scale);
+                        velocity[1] = narrow(velocity[1] * scale);
+                        velocity[2] = narrow(velocity[2] * scale);
+                    } else if next == 0.0 {
+                        *velocity = [0.0; 3];
+                    }
+                }
+                VELOCITY_HORIZONTAL => {
+                    let hspeed = velocity[0].hypot(velocity[2]);
+                    let next = modifier.apply(hspeed).max(0.0);
+                    if hspeed > 1e-6 && next.is_finite() {
+                        let scale = next / hspeed;
+                        velocity[0] = narrow(velocity[0] * scale);
+                        velocity[2] = narrow(velocity[2] * scale);
+                    } else if next == 0.0 {
+                        velocity[0] = 0.0;
+                        velocity[2] = 0.0;
+                    }
+                }
+                VELOCITY_Y => {
+                    let next = modifier.apply(velocity[1]);
+                    if next.is_finite() {
+                        velocity[1] = narrow(next);
+                    }
+                }
+                VELOCITY_JUMP_RATIO => {
+                    let base = if jump_speed.abs() > 1e-6 {
+                        velocity[1] / jump_speed
+                    } else {
+                        0.0
+                    };
+                    let next = modifier.apply(base);
+                    if next.is_finite() {
+                        velocity[1] = narrow(next * jump_speed);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn throttles(&self, right: f64, forward: f64) -> (f64, f64) {
         if !self
-            .0
+            .scalars
             .iter()
             .any(|(_, modifier)| (THROTTLE_FORWARD..=THROTTLE_LATERAL).contains(&modifier.index))
         {
@@ -210,8 +333,22 @@ impl ActiveModifiers {
         )
     }
 
+    pub(crate) fn throttles_with_facing(
+        &self,
+        right: f64,
+        forward: f64,
+        facing: [f32; 2],
+    ) -> (f64, f64) {
+        let (right, forward) = self.throttles(right, forward);
+        if self.directions.is_empty() {
+            return (right, forward);
+        }
+        let [dr, df] = directed_throttles(&self.directions, right as f32, forward as f32, facing);
+        (f64::from(dr), f64::from(df))
+    }
+
     pub fn settings(&self, base: &MoverSettings) -> MoverSettings {
-        if self.0.is_empty() {
+        if self.scalars.is_empty() {
             return *base;
         }
         let mut slots = [None; STEP_DOWN + 1];
@@ -227,7 +364,7 @@ impl ActiveModifiers {
         ] {
             slots[index] = Some(value);
         }
-        for &(_, modifier) in &self.0 {
+        for &(_, modifier) in &self.scalars {
             if let Some(Some(value)) = slots.get_mut(usize::from(modifier.index)) {
                 *value = modifier.apply(*value);
             }

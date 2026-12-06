@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "case_id": "genji.climb-worker.v1",
+  "target_build": 104319,
+  "scenario": "The authored selected Genji body climbs a native Practice Range wall through real State/UDP ingress, loses/reacquires contact while airborne, exhausts its profile and starts again only after a physical landing.",
+  "schedules": [
+    [
+      0,
+      3
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      16,
+      6
+    ]
+  ],
+  "distances": [
+    {
+      "name": "near",
+      "wall_distance": 0.55,
+      "forward": true
+    },
+    {
+      "name": "reach-gap",
+      "wall_distance": 0.7,
+      "forward": false
+    }
+  ],
+  "input": {
+    "start_frame": 15,
+    "end_frame": 550,
+    "detach_after_contact": 15,
+    "release_frames": 3,
+    "look_away_frames": 4,
+    "post_budget_attempt_frames": 28,
+    "landing_release_frames": 12,
+    "jump_button": 64
+  },
+  "expected": {
+    "minimum_rise_m": 2.5,
+    "minimum_cycles": 2,
+    "maximum_animation_entry_grace_commands": 1,
+    "real_airborne_mask": "0x80000C",
+    "jump_latch_is_not_airborne": true,
+    "mantle_point_type": "Vector",
+    "mantle_orientation_type": "Float",
+    "native_animation_payload_fields": [
+      "counter",
+      "time"
+    ],
+    "second_physical_climb_has_fresh_animation_counter": true,
+    "animation_association": "Match source VM activation/start clock and native receipt counter/time, not the physical state sampled later when its ACK is read. Record actual receipt elapsed; use authored animation window plus SEND_EVERY+burst for the delivery bound."
+  },
+  "evidence": {
+    "authored_root": "Genji104319 mounts root0157. The actual selected root supplies798B41F4 and92ED01D0, finite D906F79D m_49138914, A0 climb Anim alias and mantle point/orientation inputs1630/1631 and wall normal1207.",
+    "reach_gap": "Authored92 reach0.6 and798 host reach0.8 can disagree. The0.70m case deliberately remains between those radii; it does not enlarge either production query.",
+    "airborne": "Pose flags use mover_posture::IN_AIR=0x80000C. Bit0 is JUMP_LATCH and cannot prove no landing.",
+    "reader": "Capture complete received owner H0/H1 and compare at exact ACK cursors with the independent native104319 Python reader. Projected state presence alone is not presentation acceptance."
+  },
+  "controls": [
+    "No NPC relocation, health changes, manually started climb state or forced recipient.",
+    "Only initial player placement chooses a real wall/floor. Subsequent release, look-away, recontact and landing use commands/physics.",
+    "Each datagram retains all individual input samples and is decoded before UDP submission.",
+    "A short release/lost wall in the air cannot reset the first contact deadline.",
+    "Use real floor ray and IN_AIR together before admitting a new airborne budget epoch.",
+    "Positive post-budget velocity is recorded separately from active drive; a ballistic remainder alone is not declared an invalid drive."
+  ],
+  "acceptance": "Headless authored room mechanics and complete received animation-state/input evidence. Original-client climb image and hand/foot movement remain manual acceptance."
+}

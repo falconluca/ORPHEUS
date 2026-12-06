@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "case_id": "reinhardt-charge-mover-v1",
+  "source": { "basis": "Synthetic commands with the 104319 Charge travel mover settings" },
+  "input": {
+    "begin_frame": 64,
+    "travel_frames": 16,
+    "hold_right": 127,
+    "hold_forward": -127,
+    "modifiers": [
+      [17, "set", 1.0],
+      [18, "set", 0.0],
+      [19, "set", 0.0],
+      [0, "add", 2.0],
+      [1, "multiply", 0.7],
+      [4, "multiply", 0.4],
+      [20, "set", 0.0],
+      [21, "set", 0.0],
+      [22, "set", 0.0]
+    ]
+  },
+  "expected": { "travel_speed": 16.5, "next_frame": 65 }
+}

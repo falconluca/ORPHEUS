@@ -222,7 +222,7 @@ pub(super) fn filter_masks(filter: &Json, scene_hostile: bool) -> Option<[u64; 3
         .all(|(key, value)| match key.as_str() {
             "$" | "m_84065FD1" | "m_1E14CCA8" | "m_4EA686DB" | "m_9C7BD8B8" | "m_B486603E"
             | "m_8B2A4DF3" => true,
-            "m_66747E7D" | "m_89831602" if scene_hostile => true,
+            "m_27CF71D5" | "m_66747E7D" | "m_89831602" if scene_hostile => true,
             "m_condition" if scene_hostile => true,
             "m_C1903771" => value.is_null() || value.as_u64() == Some(0),
             "m_EE729DCB" | "m_27CF71D5" | "m_66747E7D" | "m_89831602" => value.as_u64() == Some(0),
@@ -233,6 +233,10 @@ pub(super) fn filter_masks(filter: &Json, scene_hostile: bool) -> Option<[u64; 3
     if !supported {
         return None;
     }
+    entity_masks(filter)
+}
+
+pub(crate) fn entity_masks(filter: &Json) -> Option<[u64; 3]> {
     let mask = |field| {
         let value = child(filter, field);
         if value.is_null() {
@@ -246,6 +250,14 @@ pub(super) fn filter_masks(filter: &Json, scene_hostile: bool) -> Option<[u64; 3
         mask("m_1E14CCA8")?,
         mask("m_4EA686DB")?,
     ])
+}
+
+/// An empty `any` mask names no required bit; `all` and `exclude` still apply.
+pub(crate) fn matches_entity_masks([any, all, exclude]: [u64; 3], flags: u64) -> bool {
+    (any | all | exclude) == 0
+        || ((any == 0 || any == ANY_ENTITY_MASK || flags & any != 0)
+            && flags & all == all
+            && flags & exclude == 0)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,6 +346,8 @@ pub(super) fn resource_field(class: &str) -> Option<&'static str> {
     match class {
         "STUConfigVarIdentifier" => Some("m_identifier"),
         "STUConfigVarGameMessage" => Some("m_gameMessage"),
+        "STUConfigVarAnimAlias" => Some("m_animAlias"),
+        "STUConfigVarDataFlow" => Some("m_5A6D4FBD"),
         "STUConfigVarUXDisplayText" => Some("m_displayText"),
         "STUConfigVarVoiceStimulus" => Some("m_voiceStimulus"),
         "STUConfigVarContactSet" => Some("m_contactSet"),
@@ -343,6 +357,7 @@ pub(super) fn resource_field(class: &str) -> Option<&'static str> {
         "STUConfigVarGameMode" => Some("m_gamemode"),
         "STU_BCD1C634" => Some("m_id"),
         "STU_8A491388" => Some("m_priority"),
+        "STU_357DABBB" => Some("m_7D7C86A1"),
         _ => None,
     }
 }
@@ -377,7 +392,7 @@ pub(super) fn reference_native_class(config: &Json) -> Option<&str> {
         | "SegmentClear"
         | "RayCast"
         | "EntityRayCast" => false,
-        "STU_B40ACFBA" | "STU_4BD39CFD" => false,
+        "STU_B40ACFBA" | "STU_4BD39CFD" | "STU_8529C204" | "STU_BD2D717B" | "STU_EB216A0B" => false,
         "STU_45EDF12D" if child(config, "m_key").is_null() => false,
         "STUConfigVarTexture" | "STU_08305297" if child(config, "m_resourceKey").is_null() => false,
         "STUConfigVarVoiceStimulus" => {

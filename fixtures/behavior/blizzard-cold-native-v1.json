@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "build": 104319,
+  "scenario": "realMeiQ/contact arm/rise/field, cold accumulation and frozen recipient versus no-cast and friendly controls",
+  "native": {
+    "flying_definition": "0946",
+    "field_graph": "065E",
+    "contact_event": "059D",
+    "contact_wait_seconds": 0.2,
+    "rise_metres": 2,
+    "rise_speed": 999,
+    "rise_timeout_seconds": 0.2,
+    "field_duration_seconds": 4.25,
+    "field_damage_per_second": 20,
+    "cold_effect": "04A0000000000169",
+    "cold_wrapper": "0B77",
+    "threshold_graph": "05E7",
+    "cold_variable": 2427,
+    "threshold": 1,
+    "blizzard_additive_variable": 10386,
+    "blizzard_cold_term": 0.040000003,
+    "frozen_graph": "224E",
+    "freeze_base_duration_seconds": 1.3,
+    "freeze_identifier": "0D80000000000E34",
+    "freeze_identifier_variable": 27606,
+    "frozen_control_variable": 888,
+    "frozen_control_raw_state": 6,
+    "freeze_duration_note": "base multiplied by authored source scale plus remaining Blizzard field time419"
+  },
+  "checks": [
+    "actualQspendscharge and sends flyingactor",
+    "actualfield damages after nativearm/rise",
+    "recipient cold accumulates, then native224E freeze identifier0E34 and active control888/raw6 are present",
+    "no-cast and friendly recipients remainunfrozen",
+    "captureB77/5E7/224E andnativeglobals/exactframe timeline"
+  ],
+  "remaining": [
+    "headless native status/mover enforcement and original-client feedback require execution",
+    "legacy20hit/fallback1.5freeze inhealth.rs is not authority for continuous Blizzard aura"
+  ]
+}

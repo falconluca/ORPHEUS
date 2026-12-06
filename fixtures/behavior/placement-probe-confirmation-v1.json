@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "case_id": "placement-probe-confirmation-v1",
+  "build": 104319,
+  "evidence": "synthetic-reference",
+  "client_acceptance": "pending",
+  "source": "Symmetra's ultimate graph 0x156B waits for 0x0240000000000BFE from the shared placement probe 0x1DD3 (graph 0x185D node 52). Without it, node 87 reads var 17098 as false, sends 0x0240000000000B47 to the caster and aborts the 12-second ChaseVar that holds the Photon Barrier pet 0x26B0.",
+  "message": "0x0240000000000BFE",
+  "parameters": { "point": "0x0A400000000004E7", "facing": "0x0A4000000000006F" },
+  "expected": {
+    "chase_variable": 215,
+    "initial_seconds": 12.0,
+    "confirmation_variable": 17098,
+    "barrier_pets": 1
+  }
+}

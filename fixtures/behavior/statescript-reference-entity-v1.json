@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript-reference-entity-v1",
+  "native": {
+    "build": 104319,
+    "operator_rva": "CCFCC0",
+    "selector_1_helper_rva": "D6E070",
+    "reference_offset": 576,
+    "self_offset": 24
+  },
+  "cases": [
+    {
+      "entity": 801,
+      "reference": 900,
+      "expected": 900
+    },
+    {
+      "entity": 801,
+      "reference": 801,
+      "expected": 801
+    },
+    {
+      "entity": 801,
+      "reference": 0,
+      "expected": 0
+    },
+    {
+      "entity": 801,
+      "reference": null,
+      "expected": null
+    },
+    {
+      "entity": 0,
+      "reference": 900,
+      "expected": 0
+    },
+    {
+      "entity": 536870911,
+      "reference": 900,
+      "expected": null
+    }
+  ]
+}

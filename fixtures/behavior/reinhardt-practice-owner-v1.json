@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "case_id": "reinhardt-practice-owner-v1",
+  "source": {"basis": "Synthetic owner inputs against a prepared 104319 Practice Range scene."},
+  "evidence": "rust-headless-prepared",
+  "expected": {"walk_frames": 8, "minimum_planar_step": 0.05, "ultimate_capacity": 1540}
+}

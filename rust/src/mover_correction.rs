@@ -31,6 +31,10 @@ impl Correction {
         self.frame
     }
 
+    pub(crate) fn limit_replay_ack(&self, newest: u32) -> u32 {
+        newest.min(self.frame.saturating_add(ACK_LEAD))
+    }
+
     pub fn update(&self) -> EntityUpdate {
         EntityUpdate {
             entity: self.body.entity,
@@ -271,6 +275,7 @@ mod tests {
                 position: [3.125, 0.5, -3.75],
                 velocity: [0.25, 0.75, -2.125],
                 yaw: 12_000,
+                body_pitch: 0,
                 pitch: -3000,
                 flags: 0x0400_0002,
                 air_ticks: 11,
@@ -283,6 +288,7 @@ mod tests {
                 spring: [-13, 27],
                 spring_speed: 0.25,
                 fall: -0.125,
+                parent: None,
             }));
             let correction = history.candidate(7010, true).unwrap().update();
             assert_eq!(correction.entity, ENTITY);

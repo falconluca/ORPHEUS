@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "case_id": "body-animation-alias-subset.synthetic.v1",
+  "evidence": "synthetic-python",
+  "target_build": 104319,
+  "scenario": "An explicitly requested finite clip is copied from each model's animation set without enabling unrelated clips or changing existing timings.",
+  "aliases": [
+    "0x0C800000000000A1"
+  ],
+  "models": {
+    "0x0400000000000001": "0x0040000000000002",
+    "0x0400000000000002": "0x0040000000000003"
+  },
+  "existing": {
+    "0x0400000000000001": {
+      "0x0C800000000000E1": {
+        "0xFFFFFFFFFFFFFFFF": 1.25
+      },
+      "0x0C800000000004EB": {
+        "0xFFFFFFFFFFFFFFFF": 2.0
+      }
+    },
+    "0x0400000000000002": {
+      "0x0C800000000004AC": {
+        "0xFFFFFFFFFFFFFFFF": 3.0
+      }
+    }
+  },
+  "durations": {
+    "0x0040000000000002": {
+      "0x0C800000000000A1": {
+        "0xFFFFFFFFFFFFFFFF": 0.8
+      },
+      "0x0C800000000004EB": {
+        "0xFFFFFFFFFFFFFFFF": 20.0
+      }
+    },
+    "0x0040000000000003": {
+      "0x0C800000000000A1": {
+        "0x0000000000000000": 0.6
+      },
+      "0x0C800000000004AC": {
+        "0xFFFFFFFFFFFFFFFF": 30.0
+      }
+    }
+  },
+  "expected_new_durations": [
+    0.8,
+    0.6
+  ],
+  "scope": "Synthetic import contract; a private prepared replay validates the authored asset separately."
+}

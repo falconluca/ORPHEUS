@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.directional-rebound.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic",
+    "basis": "Pinned 104319 response D77B80 and evaluated response builder D8A383-D8AE69; first three vectors match the existing native reconstruction reference. Original-client settling remains manual acceptance."
+  },
+  "input": {
+    "cases": [
+      {
+        "name": "floor retains authored lateral damping",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_2F054D7D": 0.2,
+          "m_A28234C2": 0.2
+        },
+        "incident": [
+          3,
+          -4,
+          10
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "expected": [
+          0.6,
+          0.8,
+          2
+        ]
+      },
+      {
+        "name": "wall preserves downward tangent",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_2F054D7D": 0.2,
+          "m_A28234C2": 0.2
+        },
+        "incident": [
+          3,
+          -4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          0.6,
+          -4,
+          -2
+        ]
+      },
+      {
+        "name": "incline decomposes uphill and sideways",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_2F054D7D": 0.2,
+          "m_A28234C2": 0.2
+        },
+        "incident": [
+          3,
+          -4,
+          10
+        ],
+        "normal": [
+          0,
+          0.7071067811865476,
+          -0.7071067811865476
+        ],
+        "expected": [
+          0.6,
+          2,
+          -0.8
+        ]
+      },
+      {
+        "name": "uphill tangent is independently damped",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_2F054D7D": 0.2,
+          "m_A28234C2": 0.2
+        },
+        "incident": [
+          3,
+          4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          0.6,
+          0.8,
+          -2
+        ]
+      },
+      {
+        "name": "unset directional coefficients preserve tangent",
+        "config": {
+          "m_0D20DAFD": 0.2
+        },
+        "incident": [
+          3,
+          4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          3,
+          4,
+          -2
+        ]
+      },
+      {
+        "name": "sideways friction stops lateral motion",
+        "config": {
+          "m_0D20DAFD": 0.1,
+          "m_F28BB504": 1200
+        },
+        "incident": [
+          3,
+          -4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          0,
+          -4,
+          -1
+        ]
+      },
+      {
+        "name": "uphill friction stops ascent",
+        "config": {
+          "m_0D20DAFD": 0.1,
+          "m_7D58A06F": 1200
+        },
+        "incident": [
+          3,
+          4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          3,
+          0,
+          -1
+        ]
+      },
+      {
+        "name": "downhill friction stops descent",
+        "config": {
+          "m_0D20DAFD": 0.1,
+          "m_446C07E6": 1200
+        },
+        "incident": [
+          3,
+          -4,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "expected": [
+          3,
+          0,
+          -1
+        ]
+      },
+      {
+        "name": "uniform loss precedes uniform retention",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_CE33458D": 62.5,
+          "m_C29D35E8": 0.5
+        },
+        "incident": [
+          3,
+          -4,
+          4
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "expected": [
+          1.2,
+          0.8,
+          1.6
+        ]
+      },
+      {
+        "name": "outgoing motion is preserved",
+        "config": {
+          "m_0D20DAFD": 0.2,
+          "m_2F054D7D": 0.2,
+          "m_A28234C2": 0.2
+        },
+        "incident": [
+          3,
+          4,
+          10
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "expected": [
+          3,
+          4,
+          10
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "collision_step_us": 16000,
+    "coefficient_defaults": 1,
+    "loss_defaults": 0,
+    "map_or_hero_gates": false
+  }
+}

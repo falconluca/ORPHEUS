@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "case_id": "meteor-obstacle-recovery-v1",
+  "build": 104319,
+  "scenario": "Begin beneath authored solid cover, ascend through the targeting phase, move the target and confirm, then fire after landing.",
+  "minimum_ascent_m": 4,
+  "requires_covered_geometry": true,
+  "requires_spent_charge": true,
+  "requires_restored_weapon": true,
+  "requires_authored_voice": true,
+  "limits": "Headless movement and queued voice; original-client camera and audio acceptance is separate."
+}

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "build": 104319,
+  "scope": "Headless healing through the shared room worker; native feedback remains manual.",
+  "cases": [
+    {
+      "hero": "Ana",
+      "slot": "primary",
+      "buttons": 1,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Ana",
+      "slot": "ability2",
+      "buttons": 16,
+      "pitch": 4800,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Baptiste",
+      "slot": "secondary",
+      "buttons": 2,
+      "pitch": 0,
+      "minimum_healing": 70
+    },
+    {
+      "hero": "Baptiste",
+      "slot": "secondary",
+      "buttons": 2,
+      "pitch": 5500,
+      "minimum_healing": 50
+    },
+    {
+      "hero": "Baptiste",
+      "slot": "ability1",
+      "buttons": 8,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Brigitte",
+      "slot": "primary",
+      "buttons": 1,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Brigitte",
+      "slot": "ability2",
+      "buttons": 16,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Lúcio",
+      "slot": "ability1",
+      "buttons": 8,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Mercy",
+      "slot": "primary",
+      "buttons": 1,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Moira",
+      "slot": "primary",
+      "buttons": 1,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Zenyatta",
+      "slot": "ability1",
+      "buttons": 8,
+      "pitch": 0,
+      "minimum_healing": 1
+    },
+    {
+      "hero": "Zenyatta",
+      "slot": "ultimate",
+      "buttons": 32,
+      "pitch": 0,
+      "minimum_healing": 1
+    }
+  ]
+}

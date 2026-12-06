@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "case_id": "hero.live-regressions.33c.v1",
+  "target_build": 104319,
+  "server_base": "33c91b0f969f3c8bc0f07f57718cb8bab0c675de44652e7f268ed5ea3de55826",
+  "evidence": "Original-client user reports and screenshots. No game assets or raw captures.",
+  "acceptance_rules": [
+    "Retest reopens all affected client observations despite prior headless green results.",
+    "Verify native consumers/effect semantics instead of merely Create, ACK, active state or health change.",
+    "Ordinary impact, bounce and authored explosion are distinct; preserve positive explosive controls for other heroes.",
+    "Render placement compares the model transform and occupied bounds, not only entity origin.",
+    "Freeze requires actual target cold accumulation and movement/action suppression with recovery; damage is insufficient.",
+    "Amplification attribution follows the native feed schema, keeping weapon and boost sources distinct.",
+    "Doomfist ultimate remains excluded."
+  ],
+  "reports": [
+    {
+      "hero": "Genji",
+      "case": "climb-budget",
+      "original_client": "failed",
+      "expected": "Climb exhausts its authored budget in the air; held/repeated jump or reacquiring a wall cannot reset it; confirmed grounding rearms."
+    },
+    {
+      "hero": "Orisa",
+      "case": "full-presented-kit",
+      "original_client": "failed",
+      "expected": "Barrier, Halt, weapon effects and Supercharger follow authored model/flight transforms, real rendering identity and effect lifetime."
+    },
+    {
+      "hero": "Baptiste",
+      "case": "matrix-killfeed",
+      "original_client": "failed",
+      "expected": "A lethal amplified shot publishes native amplification/ultimate source attribution alongside the killing weapon, to killer and observers."
+    },
+    {
+      "hero": "Mei",
+      "case": "blizzard-freeze",
+      "original_client": "uncertain-failure",
+      "expected": "Actual Q contact follows authored arming delay, accumulates cold, freezes an eligible enemy and recovers after authored expiry."
+    },
+    {
+      "hero": "Mei",
+      "case": "cryo-volume",
+      "original_client": "failed-screenshot",
+      "expected": "Cryo world-space model encloses the caster capsule while active, including after moving/turning; matching root positions alone is insufficient."
+    },
+    {
+      "hero": "Junkrat",
+      "case": "tire-render",
+      "original_client": "failed-screenshot",
+      "expected": "Native Tire model and view/primary possession semantics are valid for owner and observer; HUD and tire camera alone do not establish visible geometry."
+    },
+    {
+      "hero": "Zenyatta",
+      "case": "marker-native-consumer",
+      "original_client": "failed",
+      "expected": "Native eligibility/HUD path covers legitimate allied and enemy targets before/after retargeting with range/LoS controls."
+    },
+    {
+      "hero": "shared",
+      "case": "ordinary-projectile-no-explosion",
+      "original_client": "failed-zen-and-mei",
+      "expected": "An ordinary Zenyatta orb or Mei icicle contact does not manufacture an explosion; the same contract is checked across authored weapon projectiles with explosive/bounce controls."
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "case_id": "authored-entity-message.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "source": {
+    "basis": "Synthetic ordinary ability-completion messages, relocated independently of retail graphs and heroes."
+  },
+  "input": {
+    "placements": [
+      {
+        "graph": 32101,
+        "node_base": 0
+      },
+      {
+        "graph": 32102,
+        "node_base": 20
+      }
+    ],
+    "recipient": 4242,
+    "sender": 4243,
+    "topic": "0x0240000000007D10",
+    "parameter": 43,
+    "payload": 17,
+    "wait_seconds": 0.02,
+    "queued_after_frame": 2,
+    "last_frame": 8
+  },
+  "expected": {
+    "ordinary_receiver_count": 1,
+    "strict_room_receiver_count": 1,
+    "ability_running_before": true,
+    "ability_running_after": false,
+    "strict_marker": 7773,
+    "completion_marker": 7774,
+    "payload_variable": 561,
+    "sender_variable": 562
+  }
+}

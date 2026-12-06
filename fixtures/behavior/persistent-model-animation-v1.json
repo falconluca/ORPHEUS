@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "case_id": "persistent-model-animation-v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "native104319-and-synthetic",
+    "state_begin": "CBD59A..CBD5F7 reads m_2DEAE6A9 at native STU+128 into runtime+343",
+    "timing": "CC1E70 schedules Timer1 regardless, and automatic Finish only when runtime+343 is false",
+    "metadata_registration": "15454CB:2DEAE6A9@128;1545441:154DBA91@120"
+  },
+  "contract": [
+    "A persistent model host explicitly opts into the native animation state lifecycle.",
+    "m_2DEAE6A9 true retains the active state after its authored duration; Timer1 fires once.",
+    "False or absent m_2DEAE6A9 retains ordinary automatic completion.",
+    "The default World capability preserves the current player lifecycle, including existing m154 behavior.",
+    "Explicit authored end cancels remaining callbacks, runs cleanup once, and allows a fresh activation."
+  ],
+  "placements": [
+    {
+      "graph": 29197,
+      "node_base": 0,
+      "state": 0
+    },
+    {
+      "graph": 29327,
+      "node_base": 12,
+      "state": 5
+    }
+  ],
+  "duration_seconds": 0.048,
+  "after_duration_frame": 20,
+  "start_topic": "0x02400000000071A1",
+  "stop_topic": "0x02400000000071A2",
+  "controls": [
+    {
+      "world": "model",
+      "m2de": true,
+      "active_after_duration": true
+    },
+    {
+      "world": "model",
+      "m2de": false,
+      "active_after_duration": false
+    },
+    {
+      "world": "model",
+      "m2de": null,
+      "active_after_duration": false
+    },
+    {
+      "world": "default",
+      "m2de": true,
+      "active_after_duration": false
+    },
+    {
+      "world": "default",
+      "m2de": false,
+      "active_after_duration": false
+    },
+    {
+      "world": "default",
+      "m2de": null,
+      "active_after_duration": false
+    }
+  ],
+  "m154_controls": [
+    null,
+    false,
+    true
+  ],
+  "host_controls": [
+    {
+      "components": [
+        "STUModelComponent"
+      ],
+      "active_after_duration": true
+    },
+    {
+      "components": [],
+      "active_after_duration": false
+    }
+  ],
+  "original_client_acceptance": "Unverified: this contract verifies authoritative and received animation lifetime; rendered height remains manual."
+}

@@ -29,21 +29,46 @@ impl<W: World> Vm<'_, '_, '_, W> {
         };
         let elapsed = frame.saturating_sub(*next_sample);
         *next_sample = frame.saturating_add(track.period - elapsed % track.period);
-        let mut evaluate = |config| self.evaluate_at(site, config, None);
-        let (
-            Some(Value::Entity(source)),
-            Some(Value::Vector(offset)),
-            Some(range),
-            Some(aperture),
-            Some(Value::Integer(limit)),
-        ) = (
-            evaluate(track.origin),
-            evaluate(track.offset),
-            evaluate(track.range).and_then(pool_number),
-            evaluate(track.aperture).and_then(pool_number),
-            evaluate(track.limit),
-        )
-        else {
+        let (source, eye_heading) = if let Some(heading) = track.eye_heading {
+            let Some(heading) = self.evaluate_at(site, heading, None)
+                .and_then(pool_number)
+                .filter(|v| v.is_finite())
+            else {
+                return Ok(false);
+            };
+            (site.entity, Some(heading))
+        } else {
+            let Some(Value::Entity(source)) = self.evaluate_at(site, track.origin, None) else {
+                return Ok(false);
+            };
+            (source, None)
+        };
+        // The sight resource can itself be supplied by an authored Stack.
+        // Resolve it on every sample so a replacement provider takes effect.
+        let profile = if let Some(config) = track.profile {
+            match self.evaluate_at(site, config, None) {
+                // A conditionally absent provider authors an unfiltered sight
+                // query; it does not name a malformed resource.
+                Some(Value::Null | Value::Asset(0)) => 0,
+                Some(Value::Asset(profile)) if profile >> 48 == 0x0690 => profile,
+                None => return Ok(false),
+                _ => {
+                    self.report(site, Issue::UnsupportedField("view target sight profile"));
+                    return Ok(false);
+                }
+            }
+        } else { 0 };
+        let limit = if track.limit.is_null() && eye_heading.is_some() {
+            Some(Value::Integer(MAX_TRACKED_TARGETS as i64))
+        } else {
+            self.evaluate_at(site, track.limit, None)
+        };
+        let (Some(Value::Vector(offset)), Some(range), Some(aperture), Some(Value::Integer(limit))) = (
+            self.evaluate_at(site, track.offset, None),
+            self.evaluate_at(site, track.range, None).and_then(pool_number),
+            self.evaluate_at(site, track.aperture, None).and_then(pool_number),
+            limit,
+        ) else {
             return Ok(false);
         };
         let Some(limit) = usize::try_from(limit)
@@ -62,25 +87,36 @@ impl<W: World> Vm<'_, '_, '_, W> {
             self.report(site, Issue::UnsupportedField("view target geometry"));
             return Ok(false);
         }
+        // Rank the visible candidates before applying the authored limit.
+        // An enemy or immune ally in front must not occupy the only slot.
+        let filtered = track.team_mode != 0 || track.condition.is_some() || track.excluded_tags.is_some();
         let query = ViewTargetQuery {
             source,
             offset,
+            eye_heading,
+            eye_pitch: eye_heading
+                .filter(|_| track.profile.is_some())
+                .and_then(|_| self.world.pitch(source))
+                .filter(|value| value.is_finite()),
             range,
             aperture,
-            limit,
-            profile: track.profile,
+            limit: if filtered && limit > 0 {
+                usize::MAX
+            } else {
+                limit
+            },
+            profile,
             masks: track.masks,
             ranking: track.ranking,
-            sight: self.graphs.view_sight_profile(track.profile),
+            sight: self.graphs.view_sight_profile(profile),
         };
-        let Some(targets) = self.world.view_targets(site, &query) else {
-            self.report(
-                site,
-                Issue::UnsupportedField("view target query unavailable"),
-            );
+        // A body starts before the room publishes its first spatial frame.
+        // The tracker samples again on its next period.
+        let Some(mut targets) = self.world.view_targets(site, &query) else {
+            self.report(site, Issue::ObservationUnavailable);
             return Ok(false);
         };
-        if targets.len() > limit
+        if targets.len() > query.limit
             || targets.iter().enumerate().any(|(index, &target)| {
                 target == source
                     || !script_expr::valid_entity(target)
@@ -89,6 +125,52 @@ impl<W: World> Vm<'_, '_, '_, W> {
         {
             self.report(site, Issue::UnsupportedField("view target results"));
             return Ok(false);
+        }
+        if filtered {
+            let mut selected = Vec::new();
+            let friendly_team = self
+                .world
+                .entity_team(site, source)
+                .filter(|team| *team >= 0);
+            for target in targets.into_iter().take(if limit == 0 {0} else {usize::MAX}) {
+                self.spend("view target filter")?;
+                let eligible = match track.team_mode {
+                    1 => friendly_team
+                        .is_some_and(|team| self.world.entity_team(site, target) == Some(team)),
+                    2 => self.world.entities_hostile(site, source, target, false) == Some(true),
+                    _ => true,
+                };
+                if !eligible {
+                    continue;
+                }
+                if let Some(tags) = track.excluded_tags {
+                    let accepted = script_expr::excluded_tags_admit(tags,
+                        |tag| self.world.has_target_tag(site, target, tag));
+                    match accepted {
+                        Ok(Some(true)) => (),
+                        Ok(Some(false)) => continue,
+                        Ok(None) => { self.report(site, Issue::ObservationUnavailable); return Ok(false); }
+                        Err(error) => { self.report(site, Issue::Expression(error)); return Ok(false); }
+                    }
+                }
+                if let Some(condition) = track.condition {
+                    match self.with_instance_context(site, None, |ctx| {
+                        script_expr::evaluate_target_condition(condition, target, ctx)
+                    }) {
+                        Ok(true) => (),
+                        Ok(false) => continue,
+                        Err(error) => {
+                            self.report(site, Issue::Expression(error));
+                            return Ok(false);
+                        }
+                    }
+                }
+                selected.push(target);
+                if selected.len() == limit {
+                    break;
+                }
+            }
+            targets = selected;
         }
         self.write(
             source_key(key.instance, track.output),

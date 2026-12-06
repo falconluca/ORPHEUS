@@ -137,6 +137,7 @@ fn vm_failure(stage: &'static str, fault: &InitFault) -> Json {
         InitFault::InvalidRoot(_) => "invalid_root",
         InitFault::InstanceIdExhausted => "instance_id_exhausted",
         InitFault::MissingPlayerGraph(_) => "missing_player_graph",
+        InitFault::StatusScript { .. } => "status_script",
         InitFault::RootBinding { .. } => "root_binding",
         InitFault::WorkBudget { .. } => "work_budget",
         InitFault::EventBudget { .. } => "event_budget",
@@ -218,7 +219,6 @@ fn preparation_failure(graphs: &GraphStore, error: &SceneOwnerPreparationError) 
         Scene::ControllerFlag => simple_failure("scene_preparation", "controller_flag"),
         Scene::SpawnMover(error) => io_failure("scene_preparation", "spawn_mover", error),
         Scene::TeamFilter(error) => io_failure("scene_preparation", "team_filter", error),
-        Scene::SpatialFrame(_) => simple_failure("scene_preparation", "spatial_frame"),
         Scene::Body(error) => match error.as_ref() {
             Body::MissingBody => simple_failure("body_preparation", "missing_body"),
             Body::RootLayout(fault) => vm_failure("root_layout", fault),
@@ -311,7 +311,7 @@ fn actor_row(assets: &SceneAssets, scene: &PreparedScene, hero: &Hero) -> Json {
         }
     };
     // Exercise the same preparation gate without admitting the actor to the scene.
-    let setup = scene.owner_body_setup(OWNER_PROBE_CONTROLLER);
+    let setup = scene.owner_body_setup(OWNER_PROBE_CONTROLLER, 0);
     let bootstrap = match assets.prepare_owner_factory(scene, hero, setup.clone()) {
         Err(error) => json!({
             "status": "factory_error", "error_kind": "Unsupported",
@@ -355,7 +355,7 @@ fn measure_scene(runtime: &Path) -> Result<(Json, Vec<Json>), (&'static str, io:
         .map(|hero| actor_row(&assets, &scene, hero))
         .collect();
     let owner_startup_spatial = scene
-        .owner_body_setup(OWNER_PROBE_CONTROLLER)
+        .owner_body_setup(OWNER_PROBE_CONTROLLER, 0)
         .spatial_frame
         .map(|frame| {
             json!({

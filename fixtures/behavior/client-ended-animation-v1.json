@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "case_id": "client-ended-animation.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "input": {
+    "placements": [
+      {
+        "graph": 31011,
+        "node_base": 0
+      },
+      {
+        "graph": 31012,
+        "node_base": 12
+      }
+    ],
+    "casts": [
+      0,
+      20,
+      40
+    ],
+    "duration_seconds": 0.048,
+    "finished_after_ticks": 4,
+    "topic": "0x0240000000007911"
+  },
+  "expected": {
+    "activations": [
+      1,
+      2,
+      3
+    ],
+    "one_shot_releases": true,
+    "loop_stays_active": true,
+    "untimed_stays_active": true
+  }
+}

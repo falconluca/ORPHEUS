@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "case_id": "reinhardt-hammer-chain-v1",
+  "evidence": "rust-headless-prepared",
+  "target_build": 104319,
+  "source": {"basis": "Synthetic commands reproducing the durations of three consecutive 104319 primary presses and the following Charge press. Directions, coordinates and raw packets are omitted."},
+  "input": {
+    "primary_and_release_frames": [[49, 20], [44, 13], [52, 12]],
+    "charge_frames": 8,
+    "held_primary_frames": 160
+  },
+  "expected": {
+    "captured": [1, 1, 2],
+    "held": [1, 2, 1],
+    "charge_camera_state": 29
+  }
+}

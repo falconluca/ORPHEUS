@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "case_id": "hostile-capsule-glance.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "source": {
+    "basis": "Repeated small moves along the edge of an admitted upright capsule."
+  },
+  "input": {
+    "actor_origin": [0.0, 0.0, 0.0],
+    "mover_origin": [-0.3, 0.0, 0.998],
+    "displacement": [0.03, 0.0, 0.0],
+    "step_seconds": 0.008,
+    "steps": 20
+  },
+  "vertical_clearance": {
+    "elevated": [0.75, 2.0, 0.0],
+    "neighbor": [-1.1, 0.0, 0.0]
+  },
+  "held_contact": {
+    "actor_feet": [0, 0, 2],
+    "normal_speed": 8.0,
+    "tangent_speed": 4.0,
+    "head_on_frames": 32,
+    "glance_frames": 8,
+    "step_seconds": 0.016,
+    "tolerance": 0.002
+  },
+  "expected": {
+    "minimum_axis_distance": 1.0,
+    "contact_detected": true,
+    "final_x_above": 0.25
+  }
+}

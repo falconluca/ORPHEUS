@@ -6,6 +6,14 @@
   "input": {
     "owner": 9401,
     "targets": [9403, 9402],
+    "aimed": {
+      "ranked": [9411, 9412, 9413],
+      "enemy": 9411,
+      "immune_ally": 9412,
+      "eligible_ally": 9413,
+      "candidate_variable": 71,
+      "limit": 1
+    },
     "field_shape": {
       "m_0297060F": 1,
       "m_08285CD6": 1,
@@ -62,9 +70,13 @@
       ]
     },
     "unblocked_order": [30, 20],
-    "blocked_order": [20]
+    "blocked_order": [20],
+    "explicit_eye_heading": 180,
+    "pitch_above_targets": -75,
+    "explicit_eye_order": [41]
   },
   "expected": {
+    "wire_targets": [[9403, 0], [9402, 0]],
     "output_variable": 64,
     "period_frames": 6,
     "profile": "0x069000000000FF11",

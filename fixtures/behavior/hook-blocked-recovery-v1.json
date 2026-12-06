@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "case_id": "hook.blocked-near-prop-recovery.v1",
+  "target_build": 104319,
+  "target": "0xC0001008",
+  "sector": 10,
+  "clear_recovery_range_m": 3.0,
+  "controls": [
+    "Use the original naturally placed NPC, retaining its health, yaw and generation.",
+    "Require actual Hook contact and a swept map obstruction in the pull.",
+    "The first M2 has intervening terrain and must not cause through-wall damage.",
+    "Move only the caster to valid clear ground before the second M2; the same target must take and publish damage.",
+    "A paired no-Hook case at the same initial sector and range must accept both ordinary M2 damage windows."
+  ],
+  "acceptance": "Headless obstacle and health recovery control, separate from the unchanged free-space pull gate. This does not dismiss an untested user angle or establish client projectile rendering."
+}

@@ -9,13 +9,15 @@ pub use orpheus_collision::{
 };
 pub use orpheus_statescript::{
     script_codecs, script_destination, script_entity_state, script_expr, script_graph, script_init,
-    script_runtime, script_voice, script_wire,
+    script_modifiers, script_runtime, script_voice, script_wire,
 };
 pub use orpheus_wire::{bits, commands, game_link, jam_cipher, jam_codec, jam_framing};
 
 pub mod accounts;
 mod actor_voice;
+#[cfg(feature = "lua-debug")]
 mod ai_script;
+mod anim_timing;
 pub mod battle_tag_query;
 pub mod bnet_protocol;
 pub mod bnet_rpc;
@@ -43,26 +45,26 @@ pub mod game_egress;
 pub mod game_heroes;
 pub mod game_hitscan;
 pub mod game_ingress;
+mod input_capture;
 pub mod game_instance;
 pub mod game_messages;
 pub mod game_parameters;
 pub mod game_pools;
+pub mod game_progression;
 pub mod game_projectiles;
+pub mod game_replay;
 mod game_replication;
 pub mod game_service;
 pub mod game_stats;
 mod game_timing;
+mod hero_ability_rules;
 pub mod jam_handshake;
-mod junkenstein_host;
-mod junkenstein_messages;
-mod junkenstein_navigation;
-mod junkenstein_spawn;
-mod junkenstein_validation;
-mod junkenstein_voice;
 mod linked_aim;
 pub mod lobby_arcade;
 pub mod lobby_celebrations;
+mod lobby_chat;
 pub mod lobby_clock;
+mod lobby_custom_room;
 mod lobby_gallery;
 pub mod lobby_login;
 mod lobby_lootbox;
@@ -79,6 +81,8 @@ pub mod lobby_transport;
 mod map_environment;
 pub mod match_handoff;
 pub mod match_scene;
+#[cfg(feature = "lua-mods")]
+pub mod mod_script;
 pub mod mover;
 pub mod mover_correction;
 pub mod mover_ground;
@@ -92,7 +96,10 @@ mod owner_trace;
 mod patrol_script;
 pub mod projectile_flight;
 pub mod projectile_wire;
+mod pve_encounter;
+pub mod pvp_mode;
 pub mod retail_templates;
+pub mod room_primitives;
 mod weapon_spread;
 pub use orpheus_runtime as runtime;
 pub mod scene_assets;

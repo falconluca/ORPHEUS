@@ -6,11 +6,14 @@
     "radius": 1.75,
     "offset": [0.0, 1.25, 2.0],
     "damage": 27.0,
-    "knockback": [5.0, 2.0]
+    "knockback": [5.0, 2.0],
+    "sweep_samples": [[], [53], [53, 54], [], [53]]
   },
   "expected": {
     "source_frame": 43,
     "full_impulse": [5.0, 2.0, 0.0],
-    "outside_impulse": null
+    "outside_impulse": null,
+    "once_per_swing": [53, 54, 53, 54],
+    "each_entrance": [53, 54, 53, 53, 54, 53]
   }
 }

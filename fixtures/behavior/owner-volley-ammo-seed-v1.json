@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "case_id": "owner-volley-ammo-seed-v1",
+  "target_build": 104319,
+  "source": 17,
+  "graph": 42,
+  "instance": 1,
+  "raw": 1,
+  "activation": 3,
+  "time_ms": 1600,
+  "ammo_variable": 53,
+  "presentation_variable": 233,
+  "ammo0": 150,
+  "round_ammo": [
+    149,
+    148,
+    147,
+    146,
+    145,
+    144,
+    143,
+    142
+  ],
+  "contract": [
+    "An owner volley is identified by its exact activation, payload, pre-volley ammo seed and native bindings.",
+    "The encoder emits the pre-volley ammunition only on introduction; later captured rounds cannot rewind the live clip.",
+    "A lost native create retains presentation while live ammunition decreases. After the acknowledged introduction, all compatible rounds can launch without serial per-round ammo snapshots.",
+    "Ammunition bindings and every other presentation input remain strict. The stop can be published as soon as the pending native launches are acknowledged."
+  ]
+}

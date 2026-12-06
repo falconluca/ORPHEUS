@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.pet-owner-primary-possessor.v1",
+  "target_build": 104319,
+  "scope": "Synthetic persistent-projectile creation; creator/credit remains a body and raw72 remains the captured controller. Original-client rendering is manual.",
+  "evidence": {
+    "native_consumer": "25B4:4 -> F76C486C raw component72 -> 0AC15F78 PossessedBody. F76 native CE2CF0/D1BEE0 reads72 literally.",
+    "inference": "The native Volley producer has not been recovered. A blueprint Pet component plus the consumer contract supports capturing the known primary possessor at creation; this is an explicit inference, not a decoded D749 override.",
+    "doom_exclusion": "0C51 contains no WeaponVolley producer and its graph/runtime remain unchanged."
+  },
+  "controller": 2684354816,
+  "bundle": {
+    "version": 1,
+    "bodies": {},
+    "graphs": [
+      {
+        "index": 1,
+        "items": 3,
+        "states": [
+          2
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 2,
+          "m_statesBitCount": 1,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "class": "STUStatescriptEntry",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_inPlug"
+                  ],
+                  [
+                    2,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "class": "STUStatescriptActionSetVar",
+            "state": null,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 0,
+              "m_ADEB6E05": 1,
+              "m_out_Var": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 253,
+                "m_60DB8F99": 1
+              },
+              "m_value": {
+                "$": "STUConfigVarFloat",
+                "m_value": 10.0
+              }
+            }
+          },
+          {
+            "pos": 2,
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "class": "STUStatescriptStateWait",
+            "state": 0,
+            "server_only": false,
+            "client_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_timeout": 100.0
+            }
+          }
+        ]
+      }
+    ],
+    "missing": [],
+    "persistent_projectiles": {
+      "0x0400000000007101": {
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "components": [
+          "STUPetComponent",
+          "STUStatescriptComponent"
+        ]
+      },
+      "0x0400000000007102": {
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0,
+            "m_1EB5A024": null
+          }
+        ],
+        "components": [
+          "STUStatescriptComponent"
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "known-controller",
+      "known_creator": true,
+      "controller": true,
+      "definition": "0x0400000000007101",
+      "owner": "controller"
+    },
+    {
+      "name": "known-npc-without-possessor",
+      "known_creator": true,
+      "controller": false,
+      "definition": "0x0400000000007101",
+      "owner": "zero"
+    },
+    {
+      "name": "unknown-creator",
+      "known_creator": false,
+      "controller": false,
+      "definition": "0x0400000000007101",
+      "owner": "absent"
+    },
+    {
+      "name": "blueprint-without-pet",
+      "known_creator": true,
+      "controller": true,
+      "definition": "0x0400000000007102",
+      "owner": "absent"
+    }
+  ]
+}

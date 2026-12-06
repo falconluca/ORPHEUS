@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "case_id": "shot-owner-presentation-capture-v1",
+  "scenario": "A two-round synthetic volley owns a non-remote owner-only stack. Its last report is emitted as the volley finishes and removes that stack. The immutable report must keep the live top/under flags, value and native binding chain while the live component restores its base. Unrelated health inputs are excluded.",
+  "input": {
+    "entity": 2684354852,
+    "graph": 4660,
+    "owner_only_variable": 9000,
+    "base": 0,
+    "stack_value": 6,
+    "shots": 2,
+    "shots_per_second": 10,
+    "final_frame": 7
+  },
+  "expected": {
+    "report_times_ms": [
+      0,
+      100
+    ],
+    "captured_stack_top": true,
+    "captured_stack_under": false,
+    "live_stack_active_after_finish": false,
+    "live_base_after_finish": 0,
+    "excluded_entity_variables": [
+      253,
+      1732,
+      1737
+    ]
+  }
+}

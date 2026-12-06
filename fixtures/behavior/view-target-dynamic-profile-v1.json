@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "case_id": "view-target-dynamic-profile.synthetic.v1",
+  "evidence": "synthetic-rust",
+  "build": 104319,
+  "source": "Invented graph and actor IDs exercise the authored dynamic sight-resource and excluded-tag field shapes without a hero or graph gate.",
+  "input": {
+    "owner": 9501,
+    "ranked": [
+      9511,
+      9512,
+      9513
+    ],
+    "excluded_tag": "0x0D6000000000FF10",
+    "profiles": [
+      "0x069000000000FF11",
+      "0x069000000000FF12"
+    ],
+    "profile_variable": 80,
+    "limit_variable": 81,
+    "output_variable": 64,
+    "limit": 1,
+    "blocked_before": [
+      9511
+    ],
+    "blocked_after": [
+      9511,
+      9512
+    ]
+  },
+  "expected": {
+    "initial": [
+      9512
+    ],
+    "after_profile_and_recipient_change": [
+      9513
+    ],
+    "zero_limit": [],
+    "generic_limit_two": [
+      9512,
+      9513
+    ]
+  },
+  "checks": [
+    "Resolve the current sight-resource variable on every sample.",
+    "Apply excluded tags before the authored count, so an ineligible first candidate cannot consume the only slot.",
+    "A changed target status transfers selection while the query stays active.",
+    "The generic spatial-query fallback also applies target tags before a dynamic limit, including zero."
+  ]
+}

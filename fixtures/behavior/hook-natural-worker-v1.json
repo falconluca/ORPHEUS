@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "case_id": "hook.natural-stationary-worker.v1",
+  "target_build": 104319,
+  "scenario": "A real Practice Range stationary hostile NPC retains its authored position, yaw and route. Only the player is placed on nearby valid ground. Actual UDP commands and the normal State scheduler must attach the recipient script and move that NPC after Hook contact.",
+  "cast_frames": [
+    85,
+    885
+  ],
+  "setup_lead_frames": 5,
+  "pull_window_frames": 120,
+  "retreat_frame": 230,
+  "weapon_frames": [
+    1010,
+    1013
+  ],
+  "end_frame": 1025,
+  "hook_button": 8,
+  "schedules": [
+    {
+      "lead": 0,
+      "burst": 1
+    },
+    {
+      "lead": 3,
+      "burst": 2
+    },
+    {
+      "lead": 16,
+      "burst": 6
+    }
+  ],
+  "ranges": [
+    {
+      "distance": 4.0,
+      "minimum_pull": 0.5
+    },
+    {
+      "distance": 8.0,
+      "minimum_pull": 3.0
+    },
+    {
+      "distance": 12.0,
+      "minimum_pull": 3.0
+    }
+  ],
+  "expected": {
+    "minimum_contact_damage": 1.0,
+    "maximum_caster_displacement": 0.5,
+    "maximum_neutral_target_displacement": 0.2,
+    "wire_quantization_margin": 0.05
+  },
+  "controls": [
+    "Run every range/schedule again without Hook input.",
+    "Preserve every NPC position, route and yaw during setup; do not install a recipient or change NPC health.",
+    "Do not manually prepare movement/spatial frames or step bots/deployables; use State.advance_input and State.tick.",
+    "Both casts must contact the selected living NPC and pull it beyond the paired neutral movement.",
+    "The second cast occurs more than eight seconds after the first; the player can return to spawn during the wait.",
+    "Read model dimensions, flags, generation, script states, clocks, health and received movement; never substitute simulated movement for a missing wire record."
+  ],
+  "acceptance": "Headless real-worker mechanics and native movement evidence. Original-client chain rendering, animation and gameplay acceptance remain separate.",
+  "primary_target": "0xC0001002",
+  "stationary_targets": [
+    "0xC0001001",
+    "0xC0001002",
+    "0xC0001005",
+    "0xC0001007",
+    "0xC0001008"
+  ],
+  "target_provenance": "Wire identities of the five stationary hostile NPCs reported by the current prepared104319 map audit; fixtures only, not production selection gates.",
+  "full_gate": "All nine range/schedule combinations on primary_target and 8m lead0/burst1 on every other stationary_target. Optional case/target filters are diagnostic only. ORPHEUS_HOOK_CASTER_SECTOR selects one exact sector in0..64 without fallback; a missing grounded eye-clear placement remains a prerequisite failure.",
+  "input_prerequisite": "Sample one Command per frame, then batch those individual commands at the selected datagram cadence. Decode the actual channel and input payload before sending and assert every frame, button, aim and throttle. Every Hook window must contain a decoded Hook command and receive its native command acknowledgment; an omitted press is an input prerequisite failure. Do not align cast885 to hide a burst6 omission.",
+  "lifecycle_prerequisite": {
+    "identity": "Exact Arc<BotSpawn> captured from the original NPC; wire ID and generation are refreshed only to a living admitted body of that same spawn. Record original slot, old/new wire, generation, health, natural death deadline and respawn observations.",
+    "observed_red": "Baseline18b neutral C0001008 dies at elapsed653 with health0 before old setup680; no Hook input caused that death. Preserve that RED.",
+    "production_evidence": "game_bots::BOT_RESPAWN_TIME is3s; RoomSimulation::respawn_due preserves BotSpawn through Bot::respawned and delays records by BOT_RECORD_DELAY8 ticks. Setup880 is227 ticks after the observed death and must still prove a living admitted same-spawn replacement.",
+    "scope": "No resurrection, invulnerability, forced health, NPC positioning, arbitrary target replacement or weakened pull assertion."
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "case_id": "hero-field-effects-v1",
+  "target_build": "104319",
+  "scenario": "Observe confirmed casts, terrain rebounds, and held-shield movement in the Practice Range",
+  "orbs": {
+    "selector": 16,
+    "damage": { "button": 2, "entity": 7777 },
+    "heal": { "button": 1, "entity": 7776 },
+    "speed": 20.0,
+    "minimum_reflections": 2
+  },
+  "grasp": {
+    "target_lateral_step_metres": 0.6,
+    "minimum_endpoint_shift_metres": 0.2
+  },
+  "barriers": {
+    "Reinhardt": 282,
+    "Brigitte": 8836,
+    "Sigma": 11557,
+    "Winston": 451
+  },
+  "held_shield_speed_fraction": 0.7,
+  "client_acceptance": "pending"
+}

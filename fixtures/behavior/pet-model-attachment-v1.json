@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-model-attachment-v1",
+  "target_build": 104319,
+  "contract": [
+    "Relative pose control applies an absent offset as zero, then the selected model bone transform.",
+    "The same control follows the referenced actor for authoritative physics, while publishing the original local offset and reference entity/BoneGUID for the client live model frame.",
+    "A named unavailable bone never falls back to an invented model origin.",
+    "Pet creation preserves the full authored world position in its parent frame without clamps or shield offsets.",
+    "A model actor with a native CharacterMover embeds its initial pose on the packet clock, independently of summon/control eligibility; a static model does not acquire that mover layout.",
+    "Both initial Create and subsequent movement preserve the same native local frame and identity local rotation after a relative control is applied."
+  ],
+  "parent_definition": "0x0400000000007062",
+  "pet_definition": "0x0400000000007106",
+  "bone": "0x08800000000000AB",
+  "poses": [
+    {
+      "position": [
+        3,
+        4,
+        5
+      ],
+      "yaw": 16384
+    },
+    {
+      "position": [
+        30,
+        40,
+        50
+      ],
+      "yaw": 32768
+    }
+  ],
+  "pose_cases": [
+    {
+      "name": "absent offset",
+      "offset": null,
+      "expected": [
+        [
+          11,
+          11,
+          -1
+        ],
+        [
+          24,
+          47,
+          42
+        ]
+      ]
+    },
+    {
+      "name": "explicit bone local offset",
+      "offset": [
+        1,
+        2,
+        3
+      ],
+      "expected": [
+        [
+          17,
+          12,
+          1
+        ],
+        [
+          26,
+          48,
+          36
+        ]
+      ]
+    }
+  ],
+  "creation_cases": [
+    {
+      "name": "outside old clamps",
+      "position": [
+        7,
+        -3,
+        11
+      ],
+      "local": [
+        -6,
+        -7,
+        4
+      ]
+    },
+    {
+      "name": "at parent origin",
+      "position": [
+        3,
+        4,
+        5
+      ],
+      "local": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "absent point",
+      "position": null,
+      "local": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "bundle": {
+    "version": 1,
+    "missing": [],
+    "bodies": {
+      "0x0400000000007062": {
+        "name": "synthetic model parent",
+        "graphs": [],
+        "weapons": [],
+        "model_hardpoints": [
+          {
+            "skin": "0x0000000000000000",
+            "hardpoints": [
+              "0x0DC0000000007134"
+            ],
+            "reference_positions": {
+              "0x0DC0000000007134": [
+                0.25,
+                0.75,
+                -0.5
+              ]
+            },
+            "reference_bones": [
+              [
+                171,
+                [
+                  0,
+                  1,
+                  0,
+                  0,
+                  -1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  2,
+                  0,
+                  6,
+                  7,
+                  8,
+                  1
+                ]
+              ]
+            ]
+          },
+          {
+            "skin": "0x0A50000000007135",
+            "hardpoints": [],
+            "reference_positions": {}
+          }
+        ]
+      }
+    },
+    "entities": {
+      "0x0400000000007106": {
+        "name": "synthetic pose follower",
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0
+          }
+        ],
+        "weapons": [],
+        "pet_component_absent": true
+      }
+    },
+    "graphs": [
+      {
+        "index": 1,
+        "items": 2,
+        "states": [
+          1
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 2,
+          "m_statesBitCount": 1,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "class": "STUStatescriptEntry",
+            "fields": {
+              "m_outPlug": {
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ]
+                ],
+                "$": "STUStatescriptOutputPlug"
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "class": "STU_72DDE005",
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_3E3E203A": {
+                "$": "STUConfigVarDynamic",
+                "m_identifier": 40,
+                "m_60DB8F99": 0
+              },
+              "m_888BCD8B": {
+                "$": "STUConfigVarBone",
+                "m_bone": "0x08800000000000AB"
+              },
+              "m_4B679A9F": null
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "layout_cases": [
+    {
+      "name": "mover template with no character entity hint",
+      "components": [
+        "STUModelComponent",
+        "STUCharacterMoverComponent"
+      ],
+      "embedded_pose": true
+    },
+    {
+      "name": "static model control",
+      "components": [
+        "STUModelComponent"
+      ],
+      "embedded_pose": false
+    }
+  ]
+}

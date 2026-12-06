@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, BufReader},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 
 use serde::Deserialize;
@@ -22,29 +22,29 @@ use crate::{
     combat_voice::CombatVoiceCatalog,
     contact_world::ContactWorld,
     game_bots::{Bot, BotCatalog, BotWalk},
-    game_clock::FIRST_TICK,
     game_combat::{
         ENCOUNTER_INSTANCE, EncounterRegistration, EncounterWorld, GateState, GateWorld,
-        RoomSimulation, script_eye_position,
+        RoomSimulation,
     },
     game_content::{
         GameMap, JUNKENSTEIN_GATE, JunkensteinCard, PRACTICE_RANGE_MAP, PRACTICE_RANGE_MODE,
     },
     game_controller::Controller,
-    game_heroes::{CASSIDY, Hero, HeroCatalog},
+    game_heroes::{Hero, HeroCatalog},
     game_hitscan::HurtVolumeCatalog,
-    game_instance::RETAIL_QUANTA,
     game_pools::PoolCatalog,
     game_replication::{OwnerBodyRuntime, OwnerRoomActivity},
     game_stats::{PlayerStats, StatsCatalog, initial_on_fire},
     map_environment::EnvironmentCatalog,
     match_scene::{
-        PlayerAppearance, initial_world, junkenstein_presentation, mode_presentation, team_bit,
+        PlayerAppearance, custom_mode_presentation, initial_world, junkenstein_presentation,
+        mode_presentation_for_mode,
     },
     mover::Mover,
     mover_ground::NOT_GROUND,
     mover_settings::MoverCatalog,
     patrol_script::PatrolScript,
+    pvp_mode::{CustomMatchStart, MatchPhase},
     runtime::{
         ACTOR_VOICE_CATALOG, COMBAT_HURT_VOLUMES, COMBAT_VOICE_CATALOG, JUNKENSTEIN_MAP_WORLD,
         MAP_ENVIRONMENT,
@@ -60,9 +60,13 @@ use crate::{
 
 #[cfg(test)]
 use crate::{
-    game_heroes::SOLDIER,
+    game_clock::FIRST_TICK,
+    game_combat::script_eye_position,
+    game_heroes::{CASSIDY, SOLDIER},
+    game_instance::RETAIL_QUANTA,
     game_service::player_entity,
-    junkenstein_messages::DefenderMessage,
+    match_scene::team_bit,
+    pve_encounter::messages::DefenderMessage,
     script_init::{Site, World},
     script_snapshot_wire::{CountdownFrame, ProjectedSnapshot},
     world::GAME_MODE_ENTITY,
@@ -72,13 +76,18 @@ use crate::{
 use crate::{debug_geometry::DebugGeometry, game_debug::Actor};
 
 pub(crate) const MOVER_CATEGORY: u16 = 0x18;
+#[cfg(test)]
 const OWNER_PROBE_CONTROLLER: u32 = 0xa000_0100;
+
+pub(crate) fn weapon_terrain_category(scene: &CollisionScene) -> u16 {
+    scene.weapon_terrain_category().unwrap_or(MOVER_CATEGORY)
+}
 
 fn mover_category(map: &GameMap, team: u8) -> u16 {
     mover_category_for_team(map.free_for_all, team)
 }
 
-fn mover_category_for_team(free_for_all: bool, team: u8) -> u16 {
+pub(crate) fn mover_category_for_team(free_for_all: bool, team: u8) -> u16 {
     match (free_for_all, team) {
         (false, 0) => 0x08,
         (false, 1) => 0x10,
@@ -104,10 +113,19 @@ fn ground_height(
     ground: &TriangleIndex,
     category: u16,
 ) -> impl Fn(f64, f64, f64, f64) -> Option<f64> + '_ {
+    // Reject near-vertical cliff faces (>45 deg, cos(45) ~= 0.7071) and NOT_GROUND surfaces.
+    const WALKABLE_MIN_NORMAL_Y: f64 = std::f64::consts::FRAC_1_SQRT_2;
     move |x, z, top, bottom| {
         ground
-            .ground(x, z, top, bottom, category)
-            .filter(|hit| hit.surface & NOT_GROUND == 0)
+            .walkable_ground(
+                x,
+                z,
+                top,
+                bottom,
+                category,
+                WALKABLE_MIN_NORMAL_Y,
+                NOT_GROUND,
+            )
             .map(|hit| hit.y)
     }
 }
@@ -116,14 +134,49 @@ type OwnerBodyFactory = dyn Fn(&Hero, OwnerBodySpawn, OwnerBodySetup) -> io::Res
     + Send
     + Sync;
 
-fn practice_owner_selector(
-    factories: BTreeMap<u64, Result<PlayerBodyFactory, Arc<SceneOwnerPreparationError>>>,
+fn owner_factory_selector(
+    factories: BTreeMap<
+        (u64, u64),
+        Result<Arc<PlayerBodyFactory>, Arc<SceneOwnerPreparationError>>,
+    >,
+    graphs: Arc<GraphStore>,
+    codecs: Option<Arc<CodecTable>>,
+    mode: u64,
+    pools: Arc<PoolCatalog>,
+    controller_on_fire: Option<bool>,
+    anim_timing: Option<Arc<crate::anim_timing::AnimationTiming>>,
 ) -> Arc<OwnerBodyFactory> {
+    let cache = Mutex::new(factories);
     Arc::new(move |hero, spawn, setup| {
-        let Some(factory) = factories.get(&hero.guid) else {
-            return Ok(None);
+        let key = (hero.guid, hero.body);
+        let entry = {
+            let mut guard = cache
+                .lock()
+                .map_err(|_| io::Error::other("owner body factory cache poisoned"))?;
+            if let Some(existing) = guard.get(&key) {
+                existing.clone()
+            } else if graphs.entity_body(hero.body).is_some() {
+                let compiled = match (codecs.as_ref(), controller_on_fire) {
+                    (Some(codecs), Some(on_fire)) => PlayerBodyFactory::from_body(
+                        Arc::clone(&graphs),
+                        Arc::clone(codecs),
+                        mode,
+                        hero,
+                        pools.hero_pools(hero.guid),
+                        on_fire,
+                    )
+                    .map(|f| Arc::new(f.with_anim_timing(anim_timing.clone())))
+                    .map_err(|source| Arc::new(SceneOwnerPreparationError::Body(Box::new(source)))),
+                    (None, _) => Err(Arc::new(SceneOwnerPreparationError::Codecs)),
+                    (_, None) => Err(Arc::new(SceneOwnerPreparationError::ControllerFlag)),
+                };
+                guard.insert(key, compiled.clone());
+                compiled
+            } else {
+                return Ok(None);
+            }
         };
-        let factory = factory
+        let factory = entry
             .as_ref()
             .map_err(|error| io::Error::new(io::ErrorKind::Unsupported, Arc::clone(error)))?;
         let runtime: Box<dyn OwnerBodyRuntime> = Box::new(factory.start_with_setup(spawn, setup)?);
@@ -132,17 +185,17 @@ fn practice_owner_selector(
 }
 
 #[derive(Debug, thiserror::Error)]
-enum SceneOwnerPreparationError {
+pub(crate) enum SceneOwnerPreparationError {
     #[error("the owner statescript codec table is unavailable")]
     Codecs,
     #[error("the controller's initial on-fire flag is unavailable")]
     ControllerFlag,
+    #[cfg(test)]
     #[error(transparent)]
     SpawnMover(io::Error),
+    #[cfg(test)]
     #[error(transparent)]
     TeamFilter(io::Error),
-    #[error(transparent)]
-    SpatialFrame(CombatError),
     #[error(transparent)]
     Body(Box<OwnerBodyPreparationError>),
 }
@@ -164,22 +217,24 @@ struct CollisionKey {
 }
 
 pub struct SceneAssets {
-    junkenstein_validation: Option<crate::junkenstein_validation::JunkensteinValidation>,
+    junkenstein_validation: Option<crate::pve_encounter::validation::JunkensteinValidation>,
     collision: PathBuf,
     junkenstein_map_world: PathBuf,
     last_collision: Mutex<Option<(CollisionKey, MapCollision)>>,
     trace_contacts: bool,
     mode_props: BTreeMap<u64, BTreeSet<u64>>,
     environment: EnvironmentCatalog,
+    ability_rules: Arc<crate::hero_ability_rules::HeroAbilityRules>,
     graphs: Arc<GraphStore>,
     codecs: Option<Arc<CodecTable>>,
-    practice_owner_body: OnceLock<Option<Arc<OwnerBodyFactory>>>,
+    owner_body_factories: Mutex<BTreeMap<u64, Option<Arc<OwnerBodyFactory>>>>,
     bots: BotCatalog,
     movers: Arc<MoverCatalog>,
     hurt_volumes: Arc<HurtVolumeCatalog>,
     actor_voice: Option<Arc<ActorVoiceCatalog>>,
+    anim_timing: Option<Arc<crate::anim_timing::AnimationTiming>>,
     combat_voice: Arc<CombatVoiceCatalog>,
-    stats: StatsCatalog,
+    stats: Arc<StatsCatalog>,
     heroes: Arc<HeroCatalog>,
     pools: Arc<PoolCatalog>,
 }
@@ -199,7 +254,7 @@ pub(crate) use self::queries::BotQueries;
 impl SceneAssets {
     pub(crate) fn set_junkenstein_validation(
         &mut self,
-        settings: crate::junkenstein_validation::JunkensteinValidation,
+        settings: crate::pve_encounter::validation::JunkensteinValidation,
     ) {
         self.junkenstein_validation = Some(settings);
     }
@@ -208,12 +263,12 @@ impl SceneAssets {
         let runtime = runtime.as_ref();
         let data = runtime.join("data");
         let graphs = Arc::new(GraphStore::load(data.join("game_graphs_174.json.gz"))?);
-        let codecs = match CodecTable::load(data.join("statescript_codecs_174.json")) {
-            Ok(table) => Some(Arc::new(table)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        let codecs = Some(Arc::new(CodecTable::load(
+            data.join("statescript_codecs_174.json"),
+        )?));
         let pools = Arc::new(PoolCatalog::from_graphs(&graphs)?);
+        let mut combat_voice = CombatVoiceCatalog::load(runtime.join(COMBAT_VOICE_CATALOG))?;
+        combat_voice.bind_multikill_exclusions(&graphs);
         Ok(Self {
             collision: runtime.join("collision"),
             junkenstein_map_world: runtime.join(JUNKENSTEIN_MAP_WORLD),
@@ -222,17 +277,20 @@ impl SceneAssets {
             junkenstein_validation: None,
             mode_props: read_mode_props(&data.join("collision_props_174.json"))?,
             environment: EnvironmentCatalog::load(runtime.join(MAP_ENVIRONMENT))?,
+            ability_rules: crate::hero_ability_rules::HeroAbilityRules::load_with_status_scripts(
+                data.join("hero_ability_rules_174.json"),
+                runtime.join(crate::runtime::STATUS_SCRIPTS),
+            )?,
             graphs,
             codecs,
-            practice_owner_body: OnceLock::new(),
+            owner_body_factories: Mutex::new(BTreeMap::new()),
             bots: BotCatalog::load(data.join("ai_spawners_174.json"))?,
             movers: Arc::new(MoverCatalog::load(data.join("game_movers_174.json"))?),
             hurt_volumes: Arc::new(HurtVolumeCatalog::load(&runtime.join(COMBAT_HURT_VOLUMES))?),
             actor_voice: ActorVoiceCatalog::load(&runtime.join(ACTOR_VOICE_CATALOG))?.map(Arc::new),
-            combat_voice: Arc::new(CombatVoiceCatalog::load(
-                runtime.join(COMBAT_VOICE_CATALOG),
-            )?),
-            stats: StatsCatalog::load(data.join("game_stats_174.json"))?,
+            anim_timing: crate::anim_timing::AnimationTiming::load(&data)?.map(Arc::new),
+            combat_voice: Arc::new(combat_voice),
+            stats: Arc::new(StatsCatalog::load(data.join("game_stats_174.json"))?),
             heroes: Arc::new(HeroCatalog::load(data.join("game_heroes_174.json"))?),
             pools,
         })
@@ -379,18 +437,14 @@ impl SceneAssets {
             })
             .filter(|node| node.fields["m_DA4846A5"]["$"] == "STUConfigVoiceDefinition")
             .and_then(|node| asset_guid(&node.fields["m_DA4846A5"]["m_C6C61CB0"]))
-            .filter(|&guid| guid == crate::junkenstein_voice::ENCOUNTER_VOICE_SET)
+            .filter(|&guid| guid == crate::pve_encounter::voice::ENCOUNTER_VOICE_SET)
             .ok_or_else(|| invalid("Junkenstein narrator voice-set binding is unavailable"))?;
-        let npcs = match crate::npc_catalog::NpcCatalog::load(
+        let npcs = Some(Arc::new(crate::npc_catalog::NpcCatalog::load(
             self.collision
                 .parent()
                 .expect("runtime root")
                 .join(crate::runtime::JUNKENSTEIN_NPCS),
-        ) {
-            Ok(catalog) => Some(Arc::new(catalog)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        )?));
         let mode = scene.map.mode_guid;
         scene
             .simulation_mut()
@@ -413,9 +467,6 @@ impl SceneAssets {
                 screens_complete,
             })
             .map_err(invalid)?;
-        if Some(card) == JunkensteinCard::from_index(0x3c) {
-            scene.owner_body_factory = self.prepare_owner_body(&scene, CASSIDY);
-        }
         scene.junkenstein_validation = self
             .junkenstein_validation
             .and_then(|settings| settings.for_card(card));
@@ -431,6 +482,25 @@ impl SceneAssets {
     /// Load the map before handing it to the worker. The render layouts and
     /// graph requirements are checked without blocking a game tick.
     pub fn prepare(&self, map: GameMap) -> io::Result<PreparedScene> {
+        self.prepare_scene(map, None, None)
+    }
+
+    pub(crate) fn prepare_custom(
+        &self,
+        map: GameMap,
+        slot: i8,
+        start_mode: u32,
+    ) -> io::Result<PreparedScene> {
+        let start_mode = (map.mode_guid != PRACTICE_RANGE_MODE).then_some(start_mode);
+        self.prepare_scene(map, Some(slot), start_mode)
+    }
+
+    fn prepare_scene(
+        &self,
+        mut map: GameMap,
+        custom_slot: Option<i8>,
+        start_mode: Option<u32>,
+    ) -> io::Result<PreparedScene> {
         let (junkenstein_gate, junkenstein_anchors) = if map.is_junkenstein() {
             let (gate, anchors) =
                 read_junkenstein_map(&self.junkenstein_map_world, &map, &self.graphs)?;
@@ -458,10 +528,12 @@ impl SceneAssets {
             contacts,
         } = self.map_collision(
             &map,
-            is_practice_range(&map)
+            custom_slot.is_some()
+                || is_practice_range(&map)
                 || map.is_junkenstein()
                 || bots.iter().any(|bot| !bot.spawn.route.is_empty()),
         )?;
+        let breakables = Arc::new(crate::collision_scene::BreakableState::new());
         if let Some(world) = &contacts {
             for bot in bots.iter_mut().filter(|bot| !bot.spawn.route.is_empty()) {
                 let category = mover_category(&map, bot.spawn.team);
@@ -472,6 +544,7 @@ impl SceneAssets {
                     category,
                     ground_height(ground.triangles(), category),
                 );
+                bot.set_breakables(Arc::clone(&breakables));
                 if self.trace_contacts {
                     bot.enable_contact_trace();
                 }
@@ -485,17 +558,95 @@ impl SceneAssets {
                     .map(|(_, encounter)| encounter)
             })
             .transpose()?;
+        let pvp = crate::pvp_mode::PvpObjectiveRuntime::from_game_map(&map);
         // Client presenters can read the room mode entity's authored variables.
         let variables = authored_mode_variables(&self.graphs, map.mode_guid).unwrap_or_default();
-        let mode_ui = mode_presentation(&self.graphs, &variables, encounter)?;
-        let initial_board =
+        let (mode_ui, custom_mode) = if let Some(start_mode) = start_mode {
+            let presentation = (MatchPhase::Waiting, 0);
+            let mode_ui = custom_mode_presentation(
+                &self.graphs,
+                map.mode_guid,
+                &variables,
+                presentation.0,
+                presentation.1,
+            )?;
+            (
+                mode_ui,
+                Some(prepared::CustomMode {
+                    start: CustomMatchStart::new(start_mode),
+                    graphs: Arc::clone(&self.graphs),
+                    variables,
+                    presentation,
+                    codecs: self.codecs.clone(),
+                }),
+            )
+        } else {
+            (
+                mode_presentation_for_mode(
+                    &self.graphs,
+                    map.mode_guid,
+                    pvp.as_ref().map(|runtime| runtime.phase()),
+                    &variables,
+                    encounter,
+                )?,
+                None,
+            )
+        };
+        let initial_board = crate::game_stats::with_on_fire(
             self.stats
-                .component(&PlayerStats::default(), map.mode_guid, None, None);
+                .component(&PlayerStats::default(), map.mode_guid, None, None),
+            Some(0.0),
+            Some(crate::game_progression::ON_FIRE_THRESHOLD),
+            Some(false),
+        );
         let junkenstein_anchors = Arc::new(junkenstein_anchors);
         let mut simulation = RoomSimulation::new(bots).map_err(io::Error::other)?;
         simulation.set_free_for_all(map.free_for_all);
+        simulation.load_bot_target_tags(&self.graphs);
         simulation.set_combat_voice(Arc::clone(&self.combat_voice));
-        simulation.set_environment(self.environment.for_map(map.map_guid));
+        simulation.set_body_contact_sets(self.graphs.body_contact_sets());
+        simulation.set_stats_catalog(Arc::clone(&self.stats), map.mode_guid);
+        simulation.set_ability_rules(Arc::clone(&self.ability_rules));
+        simulation.enable_received_damage_feedback();
+        simulation.enable_authored_hit_feedback(1.0);
+        simulation.enable_authored_elimination_feedback();
+        simulation.set_map_guid(map.map_guid);
+        let mut environment = self.environment.for_map(map.map_guid);
+        if ground.triangles().triangle_count() > 0 {
+            environment.use_collision_fallback(ground.triangles().lowest());
+        }
+        environment.ultimate_station = environment
+            .ultimate_station
+            .filter(|s| s.enabled(map.mode_guid));
+        // These modeled placements have a viewer-dependent lifetime. Mode presenters
+        // retain control of every boundary assigned to an objective stage.
+        let visual_ids: BTreeSet<_> = environment
+            .spawn_room_visuals
+            .iter()
+            .map(|v| v.placeable)
+            .chain(environment.health_packs().iter().filter_map(|pack| pack.placeable))
+            .collect();
+        map.placeables.retain(|id| !visual_ids.contains(id));
+        environment.select_health_packs(map.mode_guid);
+        environment.spawn_room_visuals.retain(|visual| {
+            visual.applies_to(map.mode_guid)
+                && !map
+                    .payload_route
+                    .iter()
+                    .flat_map(|r| &r.barriers)
+                    .chain(map.capture_course.iter().flat_map(|c| &c.barriers))
+                    .any(|entry| entry.placeable == visual.placeable)
+        });
+        simulation.set_environment(environment);
+        if let Some(pvp) = pvp {
+            simulation.set_pvp_objective(pvp, custom_mode.is_some());
+        }
+        if let (Some(route), Some(base)) = (&map.payload_route, &contacts) {
+            simulation.set_payload_contacts(Arc::clone(base), route)?;
+        }
+        if let (Some(course), Some(base)) = (&map.capture_course, &contacts) {
+            simulation.set_capture_contacts(Arc::clone(base), course)?;
+        }
         if self.graphs.uses_host_health_events() {
             simulation.enable_host_health_events();
         }
@@ -503,17 +654,22 @@ impl SceneAssets {
             simulation.enable_spatial_queries(
                 map.free_for_all,
                 Arc::clone(&combat_rays),
-                self.graphs.room_spatial_needs(),
+                self.graphs
+                    .room_spatial_needs()
+                    .max(crate::script_graph::RoomSpatialNeeds::EntityTags),
             );
+            simulation.set_breakables(Arc::clone(&breakables));
             if let Some(catalog) = &self.actor_voice {
                 simulation.enable_actor_voice(Arc::clone(catalog));
             }
-            if self.graphs.uses_spatial_actor_rays() {
-                simulation.enable_spatial_actor_rays(Arc::clone(&self.movers));
-            }
+            simulation.enable_spatial_actor_rays(Arc::clone(&self.movers));
         }
         if contacts.is_some() {
             simulation.enable_movement_contacts(map.free_for_all, Arc::clone(&self.movers));
+        }
+        simulation.set_script_graphs(Arc::clone(&self.graphs), map.mode_guid);
+        if let Some(codecs) = self.codecs.as_ref() {
+            simulation.set_script_codecs(Arc::clone(codecs));
         }
         if let Some(codecs) = self
             .codecs
@@ -525,6 +681,9 @@ impl SceneAssets {
                 Arc::clone(codecs),
                 map.mode_guid,
             );
+            if let Some(timing) = self.anim_timing.as_ref() {
+                simulation.set_stock_bot_anim_timing(Arc::clone(timing));
+            }
         }
         if let Some(gate) = junkenstein_gate {
             simulation
@@ -533,14 +692,17 @@ impl SceneAssets {
         }
         let mut scene = PreparedScene {
             map,
+            custom_slot,
             #[cfg(any(test, feature = "inspector"))]
             movement_cache: _movement_cache,
             ground,
             combat_rays,
             combat_sweeps,
             contacts,
+            breakables,
             controller,
             mode_ui,
+            custom_mode,
             junkenstein_validation: None,
             initial_board,
             simulation,
@@ -551,12 +713,8 @@ impl SceneAssets {
             pools: Arc::clone(&self.pools),
             owner_body_factory: None,
         };
-        if is_practice_range(scene.map()) {
-            scene.owner_body_factory = self
-                .practice_owner_body
-                .get_or_init(|| self.compile_practice_factories(&scene))
-                .clone();
-        }
+        let _ = custom_slot;
+        scene.owner_body_factory = self.cached_owner_body_factory(&scene)?;
         Ok(scene)
     }
 
@@ -581,11 +739,11 @@ impl SceneAssets {
         Ok((shared, encounter))
     }
 
-    fn map_collision(&self, map: &GameMap, contacts: bool) -> io::Result<MapCollision> {
+    fn map_collision(&self, map: &GameMap, mover_contacts: bool) -> io::Result<MapCollision> {
         let key = CollisionKey {
             map: map.map_guid,
             mode: map.mode_guid,
-            contacts,
+            contacts: mover_contacts,
         };
         let mut last = self
             .last_collision
@@ -611,34 +769,25 @@ impl SceneAssets {
         let identifiers = self.mode_props.get(&map.mode_guid).unwrap_or(&empty);
         let ground =
             Arc::new(CollisionScene::movement_probe(&cache, identifiers).map_err(invalid)?);
-        let contacts = contacts
+        let expanded = match load_combat_geometry(&path, map.map_guid, identifiers) {
+            Ok(expanded) => expanded,
+            Err(error) => {
+                eprintln!(
+                    "{} expanded combat geometry unavailable: {error}; using movement geometry",
+                    map.name
+                );
+                None
+            }
+        };
+        let movement_contacts = (mover_contacts || expanded.is_none())
             .then(|| ContactWorld::from_movement_cache(cache, identifiers).map(Arc::new))
             .transpose()
             .map_err(invalid)?;
-        let (combat_rays, combat_sweeps) =
-            match load_combat_geometry(&path, map.map_guid, identifiers) {
-                Ok(Some((rays, sweeps))) => (
-                    Arc::new(rays),
-                    match sweeps {
-                        Ok(sweeps) => Some(Arc::new(sweeps)),
-                        Err(error) => {
-                            eprintln!(
-                                "{} combat sweeps unavailable: {error}; using movement contacts",
-                                map.name
-                            );
-                            None
-                        }
-                    },
-                ),
-                Ok(None) => (Arc::clone(&ground), None),
-                Err(error) => {
-                    eprintln!(
-                        "{} combat ray cache unavailable: {error}; using movement probes",
-                        map.name
-                    );
-                    (Arc::clone(&ground), None)
-                }
-            };
+        let (combat_rays, combat_sweeps) = match expanded {
+            Some((rays, sweeps)) => (Arc::new(rays), Some(Arc::new(sweeps))),
+            None => (Arc::clone(&ground), movement_contacts.clone()),
+        };
+        let contacts = movement_contacts.filter(|_| mover_contacts);
         let collision = MapCollision {
             movement_cache,
             ground,
@@ -651,48 +800,24 @@ impl SceneAssets {
         Ok(collision)
     }
 
-    fn prepare_owner_body(
+    fn cached_owner_body_factory(
         &self,
         scene: &PreparedScene,
-        hero_guid: u64,
-    ) -> Option<Arc<OwnerBodyFactory>> {
-        let hero = self.heroes.get(hero_guid)?;
-        let prepared = scene
-            .simulation()
-            .capture_spatial_frame(FIRST_TICK)
-            .map_err(SceneOwnerPreparationError::SpatialFrame)
-            .and_then(|spatial_frame| {
-                self.prepare_owner_factory(
-                    scene,
-                    hero,
-                    OwnerBodySetup {
-                        spatial_frame,
-                        room_activity: Some(scene.owner_room_activity()),
-                        ..OwnerBodySetup::default()
-                    },
-                )
-            })
-            .map_err(Arc::new);
-        if let Err(reason) = &prepared {
-            eprintln!(
-                "{} owner statescript unavailable in {} ({reason})",
-                hero.name, scene.map.name
-            );
+    ) -> io::Result<Option<Arc<OwnerBodyFactory>>> {
+        let mode = scene.map.mode_guid;
+        let mut cache = self
+            .owner_body_factories
+            .lock()
+            .map_err(|_| io::Error::other("owner body factory cache lock poisoned"))?;
+        if let Some(existing) = cache.get(&mode) {
+            return Ok(existing.clone());
         }
-        Some(Arc::new(move |hero, spawn, setup| {
-            if hero.guid != hero_guid {
-                return Ok(None);
-            }
-            let factory = prepared
-                .as_ref()
-                .map_err(|reason| io::Error::new(io::ErrorKind::Unsupported, Arc::clone(reason)))?;
-            let runtime: Box<dyn OwnerBodyRuntime> =
-                Box::new(factory.start_with_setup(spawn, setup)?);
-            Ok(Some(runtime))
-        }))
+        let compiled = self.compile_owner_factories(scene);
+        cache.insert(mode, compiled.clone());
+        Ok(compiled)
     }
 
-    fn compile_practice_factories(&self, scene: &PreparedScene) -> Option<Arc<OwnerBodyFactory>> {
+    fn compile_owner_factories(&self, scene: &PreparedScene) -> Option<Arc<OwnerBodyFactory>> {
         // A scriptless scene omits the entire owner configuration.
         let bodies = self.graphs.bodies();
         if self.codecs.is_none()
@@ -710,15 +835,33 @@ impl SceneAssets {
             .heroes()
             .map(|hero| {
                 (
-                    hero.guid,
-                    self.compile_owner_factory(scene, hero).map_err(Arc::new),
+                    (hero.guid, hero.body),
+                    self.compile_owner_factory(scene, hero)
+                        .map(Arc::new)
+                        .map_err(Arc::new),
                 )
             })
             .collect();
-        (!factories.is_empty()).then(|| practice_owner_selector(factories))
+        let on_fire = initial_on_fire(&scene.initial_board);
+        (!factories.is_empty()).then(|| {
+            owner_factory_selector(
+                factories,
+                Arc::clone(&self.graphs),
+                self.codecs.clone(),
+                scene.map.mode_guid,
+                Arc::clone(&self.pools),
+                on_fire,
+                self.anim_timing.clone(),
+            )
+        })
     }
 
-    fn compile_owner_factory(
+    #[cfg(test)]
+    pub(crate) fn test_actor_voice(&self) -> Option<Arc<ActorVoiceCatalog>> {
+        self.actor_voice.as_ref().map(Arc::clone)
+    }
+
+    pub(crate) fn compile_owner_factory(
         &self,
         scene: &PreparedScene,
         hero: &Hero,
@@ -737,9 +880,11 @@ impl SceneAssets {
             self.pools.hero_pools(hero.guid),
             controller_on_fire,
         )
+        .map(|factory| factory.with_anim_timing(self.anim_timing.clone()))
         .map_err(|source| SceneOwnerPreparationError::Body(Box::new(source)))
     }
 
+    #[cfg(test)]
     fn prepare_owner_factory(
         &self,
         scene: &PreparedScene,
@@ -774,7 +919,7 @@ fn load_combat_geometry(
     movement_path: &Path,
     map_guid: u64,
     identifiers: &BTreeSet<u64>,
-) -> io::Result<Option<(CollisionScene, io::Result<ContactWorld>)>> {
+) -> io::Result<Option<(CollisionScene, ContactWorld)>> {
     let file = match File::open(movement_path.with_extension("rays.col")) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -793,11 +938,10 @@ fn load_combat_geometry(
     let collision_ckey = keys[&map_key]["ckey"]
         .as_str()
         .ok_or_else(|| invalid("missing map collision key"))?;
-    let props: serde_json::Value = match File::open(data.join("collision_props_174.json")) {
-        Ok(file) => serde_json::from_reader(BufReader::new(file)).map_err(invalid)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => serde_json::Value::Null,
-        Err(error) => return Err(error),
-    };
+    let props: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(
+        data.join("collision_props_174.json"),
+    )?))
+    .map_err(invalid)?;
     let identity = RayCacheIdentity {
         map_guid,
         collision_ckey,
@@ -807,7 +951,7 @@ fn load_combat_geometry(
     let cache = read_ray_cache(BufReader::new(file), identity).map_err(invalid)?;
     let rays = CollisionScene::expanded_rays(&cache, identifiers, identity).map_err(invalid)?;
     let sweeps =
-        ContactWorld::from_expanded_ray_cache(cache, identifiers, identity).map_err(invalid);
+        ContactWorld::from_expanded_ray_cache(cache, identifiers, identity).map_err(invalid)?;
     Ok(Some((rays, sweeps)))
 }
 
@@ -817,11 +961,7 @@ struct PropCatalog {
 }
 
 fn read_mode_props(path: &Path) -> io::Result<BTreeMap<u64, BTreeSet<u64>>> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(error) => return Err(error),
-    };
+    let bytes = fs::read(path)?;
     let catalog: PropCatalog = serde_json::from_slice(&bytes).map_err(invalid)?;
     let guid = |value: &str| parse_guid(value).ok_or_else(|| invalid("invalid mode prop GUID"));
     catalog

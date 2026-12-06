@@ -1,41 +1,67 @@
 use super::*;
 
 mod abilities_and_weapons;
+mod ability_cooldown_reset;
 mod actions_contract;
+mod actor_relative;
 mod actor_scope_identity;
+mod actor_voice;
 mod ai_and_spawning;
 mod arrays_and_boss;
 mod authored_classes;
+mod authored_entity_message;
+mod client_ended_animation;
+mod capsule_placement;
 mod contact_combat;
+mod confirmed_elimination;
 mod destination_and_victory;
 mod directed_charge;
 mod elapsed_wait;
 mod facing_claim;
 mod frame_wait;
+mod foreign_target_tags;
+mod hook_chain;
+mod hero_resources;
 mod horizontal_velocity_clamp;
 mod linked_state;
 mod local_combat_accumulator;
 mod local_command;
 mod local_message;
 mod logical_button_lifecycle;
+mod move_to;
 mod movement_edges;
 mod named_shield;
 mod observation_sample;
 mod observer_eye_position;
 mod parent_owned_state;
+mod pet_authored_owner;
+mod pet_subject_attachment;
+mod pet_bone_frame;
+mod persistent_message_lifecycle;
+mod persistent_model_animation;
 mod physics_explosion;
 mod projected_messages;
+mod priority_controls;
 mod relocation;
+mod retail_semantics;
 mod room_cue;
+mod root_teleport;
 mod runtime_state_metadata;
 mod self_damage;
+mod script_ray_origin;
+mod shot_owner_presentation;
 mod shield_recharge;
 mod stack_controls;
 mod stat_state;
 mod states_and_switches;
 mod static_model_protection;
+mod subgraph_boxes;
 mod swept_displacement;
+mod timed_health;
 mod vertical_velocity_impulse;
+mod wall_climb_budget;
+mod wall_climb_feedback;
+mod wall_pose_control;
 mod view_targets;
 
 pub(super) use std::path::PathBuf;
@@ -219,3 +245,7 @@ fn firing_placement_reset_and_timer_boundaries_match_python() {
 fn controller_and_training_bot_supported_startup_edges_match_python() {
     abilities_and_weapons::controller_and_training_bot_supported_startup_edges_match_python();
 }
+
+mod zero_motion_curve;
+
+mod target_subscript;

@@ -1,0 +1,12 @@
+{
+  "case_id": "owner-volley-context-v1",
+  "source": 17,
+  "graph": 42,
+  "instance": 1,
+  "volley_state": 1,
+  "stack_state": 2,
+  "variable": 77,
+  "counter": 3,
+  "time_ms": 1600,
+  "scenario": "Capture a live H1 stack and its native binding alongside an H0 volley. Advance the transport snapshot to a later volley and remove its stack, then retain the captured source until launch delivery. Keep the live gameplay projection untouched."
+}

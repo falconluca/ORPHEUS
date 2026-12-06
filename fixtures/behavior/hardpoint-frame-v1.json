@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "case_id": "hardpoint-frame-v1",
+  "target_build": 104319,
+  "contract": [
+    "Configured hardpoint position/up/forward use one selected model frame, including off-axis bases.",
+    "The host adapter forwards the request for self and foreign actors; unavailable frames are not fabricated.",
+    "Operands without an authored hardpoint retain their established body/eye behavior."
+  ],
+  "hardpoint": "0x0DC0000000007129",
+  "targets": [
+    2684354817,
+    2684354818
+  ],
+  "frame": [
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    2,
+    0,
+    -1,
+    0,
+    0,
+    0,
+    11,
+    12,
+    13,
+    1
+  ],
+  "legacy_eye": [
+    100,
+    102,
+    103
+  ],
+  "legacy_forward": [
+    0,
+    0,
+    1
+  ],
+  "queries": [
+    {
+      "class": "STU_FC99C77E",
+      "configured": [
+        11,
+        12,
+        13
+      ],
+      "unconfigured": [
+        100,
+        102,
+        103
+      ]
+    },
+    {
+      "class": "STU_EE66D6C3",
+      "configured": [
+        0,
+        0,
+        2
+      ],
+      "unconfigured": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "class": "STU_24087C9E",
+      "configured": [
+        -1,
+        0,
+        0
+      ],
+      "unconfigured": [
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "scope_control": "No occurrences of these three config classes in excluded Doomfist C51; no animation/global finish changes.",
+  "acceptance": "Synthetic evaluator/provider contract only; reference frames do not establish native rendered animation or shield visibility.",
+  "body_transforms": [
+    {
+      "position": [
+        3,
+        4,
+        5
+      ],
+      "yaw": 16384,
+      "forward": [
+        1,
+        0,
+        0
+      ],
+      "expected": [
+        0,
+        1,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        16,
+        16,
+        -6,
+        1
+      ]
+    },
+    {
+      "position": [
+        30,
+        40,
+        50
+      ],
+      "yaw": 32768,
+      "forward": [
+        0,
+        0,
+        -1
+      ],
+      "expected": [
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        -2,
+        0,
+        1,
+        0,
+        0,
+        0,
+        19,
+        52,
+        37,
+        1
+      ]
+    }
+  ]
+}

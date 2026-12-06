@@ -500,6 +500,7 @@ enum Family {
     None,
     Switch,
     DelayedSwitch,
+    Start,
     Stack,
     Anim,
     Chase,
@@ -512,12 +513,21 @@ enum Family {
     Send,
     Link,
     Hits,
+    Shockwave,
     Flags13,
     Frames,
     ValueSlot,
     LinkedTarget,
     Counter2,
     Pulser,
+    SprayPlacement,
+    Blink,
+    NoneU8,
+    NoneU16,
+    FlaggedValue,
+    ValueFlag,
+    Time16S64,
+    TwoVectorsS64,
 }
 
 impl Family {
@@ -526,6 +536,7 @@ impl Family {
             "none" => Self::None,
             "switch" => Self::Switch,
             "two_bits" => Self::DelayedSwitch,
+            "start" => Self::Start,
             "stack" => Self::Stack,
             "anim" => Self::Anim,
             "chase" => Self::Chase,
@@ -538,12 +549,21 @@ impl Family {
             "send" => Self::Send,
             "link" => Self::Link,
             "hits" => Self::Hits,
+            "shockwave" => Self::Shockwave,
             "flags13" => Self::Flags13,
             "frames" => Self::Frames,
             "value_slot" => Self::ValueSlot,
             "linked_target" => Self::LinkedTarget,
             "counter2" => Self::Counter2,
             "pulser" => Self::Pulser,
+            "861D9015" => Self::SprayPlacement,
+            "blink" => Self::Blink,
+            "none+u8" => Self::NoneU8,
+            "none+u16" => Self::NoneU16,
+            "63B7ADFD" => Self::FlaggedValue,
+            "239B1E64" => Self::ValueFlag,
+            "time16+s64" => Self::Time16S64,
+            "two_vectors+s64" => Self::TwoVectorsS64,
             _ => return None,
         })
     }
@@ -590,6 +610,21 @@ fn project(
         Family::Switch => {
             fields.insert("current", Value::Bool(vm.flag("current")).into());
         }
+        Family::Start => {
+            // Owner frames store this payload's time relative to the state
+            // start (reader C95C40 / C91150); the layout reads it as a signed
+            // varint on the owner condition only. Field names follow the
+            // extraction variants of this start-parameter class.
+            if let PayloadMode::Owner { frame_time, .. } = mode {
+                let start = vm.integer("start", frame_time)?;
+                let elapsed = frame_time
+                    .checked_sub(start)
+                    .ok_or(PayloadError::TimeRange)?;
+                for name in ["t", "start"] {
+                    fields.insert(name, Value::Integer(elapsed).into());
+                }
+            }
+        }
         Family::DelayedSwitch => {
             fields.insert("a", Value::Bool(vm.flag("current")).into());
             fields.insert("b", Value::Bool(vm.flag("undecided")).into());
@@ -598,7 +633,20 @@ fn project(
             fields.insert("top", Value::Bool(vm.flag("top")).into());
             fields.insert("under", Value::Bool(vm.flag("under")).into());
         }
-        Family::Button | Family::Anim | Family::Counter2 => {
+        Family::Anim => {
+            fields.insert(
+                "counter",
+                Value::Integer(vm.integer("counter", 0)? & 7).into(),
+            );
+            // The retail animation reader uses the same optional elapsed
+            // field in both layouts. An explicit zero resets a previous seek.
+            if let Some(time) = vm.optional_int("time")? {
+                fields.insert("has_time", Value::Bool(true).into());
+                fields.insert("time_set", Value::Bool(time != 0).into());
+                fields.insert("time", Value::Integer(time).into());
+            }
+        }
+        Family::Button | Family::Counter2 => {
             fields.insert("counter", Value::Integer(vm.integer("counter", 0)?).into());
         }
         Family::Volley => project_volley(&mut fields, &vm, mode)?,
@@ -613,6 +661,14 @@ fn project(
         }
         Family::Hits => {
             fields.insert("flag", Value::Bool(vm.flag("flag")).into());
+        }
+        Family::Shockwave => {
+            // The room simulates ground contacts and settles damage per target.
+            // Its replicated wave has no auxiliary client contact list.
+            if vm.flag("has_list") {
+                return Err(invalid_field("has_list"));
+            }
+            fields.insert("has_list", Value::Bool(false).into());
         }
         Family::Flags13 if owner => {
             let value = vm.integer("value", 0)?;
@@ -634,12 +690,136 @@ fn project(
                 fields.insert("values", FieldValue::Rows(vec![LayoutFields::new(); 7]));
             }
         }
+        Family::SprayPlacement => project_spray(&mut fields, &vm)?,
         Family::Pulser => {
             fields.insert("fresh", Value::Bool(vm.flag("fresh")).into());
             fields.insert("count", Value::Integer(vm.integer("count", 0)?).into());
         }
+        Family::Blink if !owner => {
+            fields.insert("value", Value::Integer(vm.integer("value", 0)?).into());
+        }
+        Family::Blink => {}
+        Family::NoneU8 => {
+            fields.insert(
+                "m_B4802CE3",
+                Value::Integer(vm.integer("m_B4802CE3", 0)?).into(),
+            );
+        }
+        Family::NoneU16 => {
+            fields.insert(
+                "m_AE2D8911",
+                Value::Integer(vm.integer("m_AE2D8911", 0)?).into(),
+            );
+        }
+        Family::FlaggedValue => {
+            let active = vm.flag("a");
+            fields.insert("a", Value::Bool(active).into());
+            if active {
+                fields.insert("b", Value::Bool(vm.flag("b")).into());
+                fields.insert("value", Value::Integer(vm.integer("value", 0)?).into());
+            }
+        }
+        Family::ValueFlag => {
+            fields.insert("value", Value::Integer(vm.integer("value", 0)?).into());
+            fields.insert("flag", Value::Bool(vm.flag("flag")).into());
+        }
+        Family::Time16S64 => {
+            fields.insert(
+                "m_0007BF47",
+                Value::Integer(vm.integer("m_0007BF47", 0)?).into(),
+            );
+            fields.insert("time", Value::Integer(vm.integer("time", 0)?).into());
+        }
+        Family::TwoVectorsS64 => {
+            fields.insert(
+                "m_0007BF47",
+                Value::Integer(vm.integer("m_0007BF47", 0)?).into(),
+            );
+            fields.insert("a", Value::Bool(vm.flag("a")).into());
+            fields.insert("b", Value::Bool(vm.flag("b")).into());
+        }
     }
     Ok(fields)
+}
+
+fn project_spray(fields: &mut LayoutFields<'static>, vm: &Vm<'_>) -> Result<(), PayloadError> {
+    if vm.0.is_empty() {
+        fields.insert("a", Value::Bool(false).into());
+        return Ok(());
+    }
+    let vector = |field| -> Result<[f32; 3], PayloadError> {
+        let Some(Value::Vector(value)) = vm.0.get(field) else {
+            return Err(invalid_field(field));
+        };
+        let vector = value.map(|value| value as f32);
+        vector
+            .iter()
+            .all(|part| part.is_finite())
+            .then_some(vector)
+            .ok_or_else(|| invalid_field(field))
+    };
+    let angles = |[x, y, z]: [f32; 3]| {
+        let yaw = if x == 0.0 && z == 0.0 {
+            0.0
+        } else {
+            f64::from(x).atan2(f64::from(z))
+        };
+        let pitch = if y.abs() > 0.999_845_5 {
+            std::f64::consts::FRAC_PI_2.copysign(f64::from(y))
+        } else {
+            f64::from(y).asin()
+        };
+        let quantize = |angle: f64, scale: f32| {
+            (32768.0 + (angle as f32 * scale).round()).clamp(0.0, 65535.0) as u32
+        };
+        [quantize(yaw, 10430.378), quantize(pitch, 20860.756)]
+    };
+    let [yaw, pitch] = angles(vector("direction")?);
+    let point = vector("point")?.map(f32::to_bits);
+    let [normal_yaw, normal_pitch] = angles(vector("normal")?);
+    fields.insert("a", Value::Bool(true).into());
+    for (key, value) in ["v0", "v1", "v2", "v3", "v4", "v5", "v6"].into_iter().zip([
+        yaw,
+        pitch,
+        point[0],
+        point[1],
+        point[2],
+        normal_yaw,
+        normal_pitch,
+    ]) {
+        fields.insert(key, FieldValue::Unsigned(u64::from(value)));
+    }
+    let entity = match vm.0.get("entity") {
+        None => None,
+        Some(Value::Entity(entity))
+            if entity & 0x8000_0000 != 0
+                && entity & 0x1fff_ffff != 0
+                && crate::script_expr::valid_entity(*entity) =>
+        {
+            Some(*entity)
+        }
+        _ => return Err(invalid_field("entity")),
+    };
+    let key = match vm.0.get("extra") {
+        None => None,
+        Some(Value::Integer(key)) if entity.is_some() => Some(
+            u32::try_from(*key)
+                .ok()
+                .filter(|&key| key != 0)
+                .ok_or_else(|| invalid_field("extra"))?,
+        ),
+        _ => return Err(invalid_field("extra")),
+    };
+    fields.insert("has_entity", Value::Bool(entity.is_some()).into());
+    if let Some(entity) = entity {
+        fields.insert("entity", Value::Entity(entity).into());
+        fields.insert("has_extra", Value::Bool(key.is_some()).into());
+        if let Some(key) = key {
+            fields.insert("extra", FieldValue::Unsigned(u64::from(key)));
+        }
+    }
+    fields.insert("g", Value::Bool(false).into());
+    Ok(())
 }
 
 fn project_volley(
@@ -771,6 +951,90 @@ fn elapsed(frame_time: i64, frame_ms: u32, last: i64) -> Result<i64, PayloadErro
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn static_and_attached_sprays_match_verified_field_layout() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../fixtures/behavior/spray-surface-placement-v1.json"
+        )))
+        .unwrap();
+        let table = CodecTable::from_json(r#"{"classes":{"861D9015":{
+            "name":"STU_861D9015","stec":false,"status":"VERIFIED","codec":"861D9015","layout":[
+                {"op":"bits","n":1,"f":"a"},{"op":"if","c":"a","then":[
+                    {"op":"bits","n":16,"f":"v0"},{"op":"bits","n":16,"f":"v1"},
+                    {"op":"bits","n":32,"f":"v2"},{"op":"bits","n":32,"f":"v3"},{"op":"bits","n":32,"f":"v4"},
+                    {"op":"bits","n":16,"f":"v5"},{"op":"bits","n":16,"f":"v6"},
+                    {"op":"bits","n":1,"f":"has_entity"},{"op":"if","c":"has_entity","then":[
+                        {"op":"entity_id","f":"entity"},{"op":"bits","n":1,"f":"has_extra"},
+                        {"op":"if","c":"has_extra","then":[{"op":"var_b","f":"extra"}],"else":[]}
+                    ],"else":[]},{"op":"bits","n":1,"f":"g"}
+                ],"else":[]}
+            ]
+        }}}"#).unwrap();
+        let codec = table.codec("STU_861D9015").unwrap();
+        let vector = |parts: &serde_json::Value| {
+            Value::Vector(std::array::from_fn(|axis| parts[axis].as_f64().unwrap()))
+        };
+        let payload = StatePayload::from([
+            ("direction".into(), vector(&fixture["input"]["direction"])),
+            ("point".into(), vector(&fixture["expected"]["point"])),
+            ("normal".into(), vector(&fixture["expected"]["normal"])),
+        ]);
+        let assert_wire = |payload: &StatePayload, expected: &serde_json::Value, mode| {
+            let encoded = codec.payload(payload, mode).unwrap();
+            let hex: String = encoded
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            assert_eq!(hex, expected["payload_hex"].as_str().unwrap());
+            assert_eq!(encoded.bit_len() as u64, expected["bits"].as_u64().unwrap());
+        };
+        let attachment = &fixture["attachment"];
+        for full in [false, true] {
+            for mode in [
+                PayloadMode::Remote { full },
+                PayloadMode::Owner {
+                    full,
+                    frame_time: 0,
+                    frame_ms: 16,
+                },
+            ] {
+                assert_wire(&payload, &fixture["expected"], mode);
+                for case in attachment["cases"].as_array().unwrap() {
+                    let mut attached = payload.clone();
+                    attached.insert("point".into(), vector(&attachment["point"]));
+                    attached.insert("normal".into(), vector(&attachment["normal"]));
+                    attached.insert(
+                        "entity".into(),
+                        Value::Entity(attachment["entity"].as_u64().unwrap() as u32),
+                    );
+                    if let Some(key) = case["key"].as_i64() {
+                        attached.insert("extra".into(), Value::Integer(key));
+                    }
+                    assert_wire(&attached, case, mode);
+                }
+                for (field, value) in [
+                    ("entity", Value::Entity(0x8000_0000)),
+                    ("entity", Value::Entity(0x9fff_ffff)),
+                    ("entity", Value::Entity(1)),
+                    ("extra", Value::Integer(311)),
+                ] {
+                    let mut invalid = payload.clone();
+                    invalid.insert(field.into(), value);
+                    assert_eq!(
+                        codec.payload(&invalid, mode).unwrap_err(),
+                        invalid_field(field)
+                    );
+                }
+                assert_eq!(
+                    codec.payload(&StatePayload::new(), mode).unwrap().bit_len(),
+                    1
+                );
+            }
+        }
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -960,6 +1224,7 @@ mod tests {
                 {"start":16003,"offset":-7,"subindex":2,"volleys":3,"counter":70}
             ],
             "anim":[{"counter":6},{"counter":9}],
+            "start":[{"start":15968},{"start":16008}],
             "chase":[
                 {"cur":1.5,"reached":false,"remaining":null,"last":null},
                 {"cur":{"vector":[1.0,-2.0,0.5]},"reached":true,"remaining":70000,"last":16005},
@@ -1025,11 +1290,43 @@ mod tests {
         assert!(table.sendable("STU_2F07848F", false));
         let mut projected: Vec<_> = table.classes().filter(|codec| codec.projected()).collect();
         projected.sort_by(|left, right| left.hash.cmp(&right.hash));
-        assert_eq!(projected.len(), 582);
+        assert_eq!(projected.len(), 583);
+        let trace = table.codec("STU_4BBC5D09").unwrap();
+        assert!(trace.projected());
+        assert!(table.sendable("STU_4BBC5D09", true));
+        // The owner frame carries the payload's time relative to the state
+        // start (32 ms here, sign plus the 0+8 form); observer frames carry
+        // no start parameter because the layout gates it on the owner bit.
+        let out = trace
+            .payload(
+                &StatePayload::from([("start".into(), Value::Integer(16000 - 32))]),
+                PayloadMode::Owner {
+                    full: false,
+                    frame_time: 16000,
+                    frame_ms: 16,
+                },
+            )
+            .unwrap();
+        assert_eq!(out.bit_len(), 10);
+        let future = trace
+            .payload(
+                &StatePayload::from([("start".into(), Value::Integer(16000 + 8))]),
+                PayloadMode::Owner {
+                    full: false,
+                    frame_time: 16000,
+                    frame_ms: 16,
+                },
+            )
+            .unwrap();
+        assert_eq!(future.bit_len(), 10);
+        let remote = trace
+            .payload(&StatePayload::new(), PayloadMode::Remote { full: true })
+            .unwrap();
+        assert_eq!((remote.bit_len(), remote.as_bytes()), (0, &[][..]));
         let time_scale = table.codec("STU_2F07848F").unwrap();
         let aim_lock = table.codec("STU_9935FBC8").unwrap();
         let samples = samples();
-        assert_eq!(samples.len(), 19);
+        assert_eq!(samples.len(), 20);
         let modes = [
             PayloadMode::Owner {
                 full: false,
@@ -1075,10 +1372,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(count, 1833);
+        assert_eq!(count, 1839);
         assert_eq!(
             format!("{:x}", digest.finalize()),
-            "6f316769d720476a184200555630aa4ed0b33dd9418daf524cd3019412c14955"
+            "880f14bc8ef44e8cabfe412f7a83d221fac9f54a940c4bdccfae3eb8b80775b5"
         );
     }
 }

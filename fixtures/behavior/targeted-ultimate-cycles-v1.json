@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "target_distance": 5.0,
+  "duplicate": {
+    "caster": "Echo",
+    "target": "Soldier: 76",
+    "cast_frame": 85,
+    "duration_seconds": 15,
+    "minimum_charge_spent": 99.0,
+    "creation": {
+      "m_AA26E7DD": {
+        "$": "STU_0AC15F78",
+        "m_entity": {
+          "$": "STUConfigVarDynamic",
+          "m_identifier": 536,
+          "m_60DB8F99": 1
+        }
+      }
+    }
+  },
+  "meteor": {
+    "caster": "Doomfist",
+    "cast_frame": 85,
+    "confirm_frame": 170,
+    "minimum_damage": 1.0,
+    "confirmation": {
+      "logical_button": 20,
+      "physical_buttons": 1,
+      "duration_seconds": 4
+    }
+  },
+  "acceptance": "Prepared scenarios measure authored effects and restoration; original-client model, camera and sound acceptance remains manual.",
+  "player_filter_mask": 262144
+}

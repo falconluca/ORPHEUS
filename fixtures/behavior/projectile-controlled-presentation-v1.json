@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.controlled-native-presentation.v1",
+  "target_build": 104319,
+  "scope": "Synthetic controlled flight without a standalone model. The script actor shares its native projectile identity through the stopped pull and cleanup; original-client rendering is manual acceptance.",
+  "definition": "0x040000000000072C",
+  "activation": "0x0240000000000701",
+  "contract": [
+    "The flying controller preserves the native launch and binds its script actor to that launch.",
+    "The internal script actor is absent from standalone creates and movement updates, including late-viewer baselines.",
+    "The projectile root can be projected to each acknowledged native alias even without a fuse.",
+    "Pull activation stops physics and retains the native projectile until controller cleanup.",
+    "A blueprint with an empty StateScript component can receive a flight-time script on its native alias, then retires at contact when no termination controller remains."
+  ],
+  "bundle": {
+    "version": 1,
+    "bodies": {},
+    "graphs": [
+      {
+        "index": 1,
+        "items": 4,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntryGameMessage",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_gameMessage": {
+                "$": "STUConfigVarGameMessage",
+                "m_gameMessage": "0x0240000000000701"
+              },
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_F198FD3A"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptStateTrackTargets",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_radius": {
+                "$": "STUConfigVarFloat",
+                "m_value": 4
+              }
+            }
+          },
+          {
+            "pos": 2,
+            "class": "STUStatescriptActionPlayScript",
+            "uid": 2,
+            "rid": 2,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_script": {
+                "m_graph": "0x0580000000000002"
+              },
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    3,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 3,
+            "class": "STUStatescriptStateWait",
+            "uid": 3,
+            "rid": 3,
+            "remote": -1,
+            "state": 1,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_timeout": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.25
+              }
+            }
+          }
+        ],
+        "states": [
+          1,
+          3
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 3,
+          "m_statesBitCount": 2,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        }
+      },
+      {
+        "index": 2,
+        "items": 2,
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptStateWait",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_timeout": {
+                "$": "STUConfigVarFloat",
+                "m_value": 0.5
+              },
+              "m_subgraphPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptStateMoveTo",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": 1,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_speed": {
+                "$": "STUConfigVarFloat",
+                "m_value": 12
+              }
+            }
+          }
+        ],
+        "states": [
+          0,
+          1
+        ],
+        "entries": [],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 3,
+          "m_statesBitCount": 2,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        }
+      },
+      {
+        "index": 3,
+        "items": 2,
+        "states": [
+          1
+        ],
+        "entries": [
+          0
+        ],
+        "remote": [],
+        "sync_vars": [],
+        "containers": {},
+        "unknown_nodes": [],
+        "fields": {},
+        "header": {
+          "m_nodesBitCount": 2,
+          "m_statesBitCount": 1,
+          "m_remoteSyncNodesBitCount": 0,
+          "m_syncVarsBitCount": 0
+        },
+        "nodes": [
+          {
+            "pos": 0,
+            "class": "STUStatescriptEntry",
+            "uid": 0,
+            "rid": 0,
+            "remote": -1,
+            "state": null,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_outPlug": {
+                "$": "STUStatescriptOutputPlug",
+                "links": [
+                  [
+                    1,
+                    "m_beginPlug"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "pos": 1,
+            "class": "STUStatescriptStateWait",
+            "uid": 1,
+            "rid": 1,
+            "remote": -1,
+            "state": 0,
+            "client_only": false,
+            "server_only": false,
+            "fields": {
+              "m_2BBEEAB8": 1,
+              "m_timeout": 10
+            }
+          }
+        ]
+      }
+    ],
+    "persistent_projectiles": {
+      "0x040000000000072C": {
+        "graphs": [
+          {
+            "graph": 1,
+            "m_75408640": 0
+          }
+        ],
+        "graph_refs": [
+          1
+        ],
+        "components": [
+          "STUPetComponent",
+          "STUProjectileVisualComponent",
+          "STUStatescriptComponent"
+        ]
+      }
+    },
+    "missing": []
+  }
+}

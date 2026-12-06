@@ -11,18 +11,23 @@ use crate::{
     contact_hull::HullContactError,
     contact_solver::clip_velocity,
     contact_world::ContactWorld,
-    mover_ground::{GroundProbe, ProbePose, pogo, standing_body},
+    mover_ground::{GroundProbe, NOT_GROUND, ProbePose, pogo, standing_body},
     mover_kinematics::{Ground, MotionInput, Poses, VelocityStep, poses},
-    mover_modifiers::{Modifier, ModifierKey, ModifierTimeline},
+    mover_modifiers::{DirectionModifier, Modifier, ModifierKey, ModifierTimeline},
     mover_posture::{
         CROUCHED, IN_AIR, JUMPED, NOT_GROUND_UNDER, Posture, PostureStep, TOUCHING, snap,
     },
     mover_settings::MoverSettings,
-    script_init::{Relocation, ScriptedMotion, SweptDisplacement},
+    script_init::{
+        MoveOutcome, MoveToKey, Relocation, ScriptedMotion, SweptDisplacement, VelocityAxis,
+    },
     world::{Movement, NO_INPUT},
 };
 
 const ABYSS: f64 = 100.0;
+pub(crate) fn abyss_floor(lowest: f64) -> f64 {
+    snap(lowest - ABYSS)
+}
 const EPSILON: f64 = 1.1754943508222875e-36;
 
 /// Authored velocity edits, applied once before the next collision-aware pose.
@@ -31,12 +36,51 @@ pub enum VelocityChange {
     Delta([f64; 3]),
     Impulse([f64; 3]),
     HorizontalCap(f64),
-    VerticalImpulse { vertical: f64, delta: [f64; 3] },
+    VerticalImpulse {
+        vertical: f64,
+        delta: [f64; 3],
+    },
+    SetVelocity([f64; 3]),
+    SetHorizontalVelocity([f64; 2]),
+    SetAxisSpeed {
+        axis: VelocityAxis,
+        value: f64,
+    },
+    CapAxisSpeed {
+        axis: VelocityAxis,
+        max: f64,
+    },
+    ScaleAxisSpeed {
+        axis: VelocityAxis,
+        factor: f64,
+    },
+    ClampAxisSpeed {
+        axis: VelocityAxis,
+        min: f64,
+        max: f64,
+    },
 }
 
 impl VelocityChange {
+    pub(crate) fn from_script_op(op: crate::script_init::VelocityOp) -> Self {
+        use crate::script_init::VelocityOp;
+        match op {
+            VelocityOp::AddVector(delta) => Self::Impulse(delta),
+            VelocityOp::SetVector(target) => Self::SetVelocity(target),
+            VelocityOp::SetHorizontalVector(target) => Self::SetHorizontalVelocity(target),
+            VelocityOp::SetSpeed { axis, value } => Self::SetAxisSpeed { axis, value },
+            VelocityOp::CapSpeed { axis, max } => Self::CapAxisSpeed { axis, max },
+            VelocityOp::ScaleSpeed { axis, factor } => Self::ScaleAxisSpeed { axis, factor },
+            VelocityOp::ClampSpeed { axis, min, max } => Self::ClampAxisSpeed { axis, min, max },
+        }
+    }
+
     /// Apply this edit and report a positive launch that should leave the ground.
     pub(crate) fn apply(self, velocity: &mut [f64; 3]) -> bool {
+        self.apply_with_jump(velocity, 6.0)
+    }
+
+    pub(crate) fn apply_with_jump(self, velocity: &mut [f64; 3], jump_speed: f64) -> bool {
         match self {
             Self::Delta(delta) => {
                 for (axis, delta) in velocity.iter_mut().zip(delta) {
@@ -68,20 +112,151 @@ impl VelocityChange {
                     return next[1] > 0.0;
                 }
             }
+            Self::SetVelocity(target) => {
+                let next = target.map(|axis| f64::from(axis as f32));
+                if next.iter().all(|axis| axis.is_finite()) {
+                    *velocity = next;
+                    return next[1] > 0.0;
+                }
+            }
+            Self::SetHorizontalVelocity([vx, vz]) => {
+                let nx = f64::from(vx as f32);
+                let nz = f64::from(vz as f32);
+                if nx.is_finite() && nz.is_finite() {
+                    velocity[0] = nx;
+                    velocity[2] = nz;
+                }
+            }
+            Self::SetAxisSpeed { axis, value } => match axis {
+                VelocityAxis::All => {
+                    let speed = velocity[0].hypot(velocity[1]).hypot(velocity[2]);
+                    if speed > 1e-6 {
+                        let scale = value / speed;
+                        for comp in velocity.iter_mut() {
+                            *comp = f64::from((*comp * scale) as f32);
+                        }
+                    }
+                }
+                VelocityAxis::Horizontal => {
+                    let speed = velocity[0].hypot(velocity[2]);
+                    if speed > 1e-6 {
+                        let scale = value / speed;
+                        for idx in [0, 2] {
+                            velocity[idx] = f64::from((velocity[idx] * scale) as f32);
+                        }
+                    }
+                }
+                VelocityAxis::Vertical => {
+                    velocity[1] = f64::from(value as f32);
+                    return velocity[1] > 0.0;
+                }
+                VelocityAxis::VerticalUp => {
+                    // Retail `STU_9AF0FA80` with `m_A9561CA0 == 3` encodes a jump_speed
+                    // multiplier (e.g. Genji Double Jump 1.5x, Lucio wallride hop 1.15x).
+                    let next = f64::from((value * jump_speed) as f32);
+                    if next > velocity[1] {
+                        velocity[1] = next;
+                        return velocity[1] > 0.0;
+                    }
+                }
+            },
+            Self::CapAxisSpeed { axis, max } => match axis {
+                VelocityAxis::All => {
+                    let speed = velocity[0].hypot(velocity[1]).hypot(velocity[2]);
+                    if speed > max && speed > 0.0 {
+                        let scale = max / speed;
+                        for comp in velocity.iter_mut() {
+                            *comp = f64::from((*comp * scale) as f32);
+                        }
+                    }
+                }
+                VelocityAxis::Horizontal => {
+                    Self::HorizontalCap(max).apply(velocity);
+                }
+                VelocityAxis::Vertical => {
+                    if velocity[1].abs() > max {
+                        velocity[1] = f64::from((velocity[1].signum() * max) as f32);
+                    }
+                }
+                VelocityAxis::VerticalUp => {
+                    if velocity[1] > max {
+                        velocity[1] = f64::from(max as f32);
+                    }
+                }
+            },
+            Self::ScaleAxisSpeed { axis, factor } => match axis {
+                VelocityAxis::All => {
+                    for comp in velocity.iter_mut() {
+                        *comp = f64::from((*comp * factor) as f32);
+                    }
+                }
+                VelocityAxis::Horizontal => {
+                    for idx in [0, 2] {
+                        velocity[idx] = f64::from((velocity[idx] * factor) as f32);
+                    }
+                }
+                VelocityAxis::Vertical | VelocityAxis::VerticalUp => {
+                    velocity[1] = f64::from((velocity[1] * factor) as f32);
+                }
+            },
+            Self::ClampAxisSpeed { axis, min, max } => match axis {
+                VelocityAxis::All => {
+                    let speed = velocity[0].hypot(velocity[1]).hypot(velocity[2]);
+                    if speed > 1e-6 {
+                        let clamped = speed.clamp(min, max);
+                        if (clamped - speed).abs() > 1e-9 {
+                            let scale = clamped / speed;
+                            for comp in velocity.iter_mut() {
+                                *comp = f64::from((*comp * scale) as f32);
+                            }
+                        }
+                    }
+                }
+                VelocityAxis::Horizontal => {
+                    let speed = velocity[0].hypot(velocity[2]);
+                    if speed > 1e-6 {
+                        let clamped = speed.clamp(min, max);
+                        if (clamped - speed).abs() > 1e-9 {
+                            let scale = clamped / speed;
+                            for idx in [0, 2] {
+                                velocity[idx] = f64::from((velocity[idx] * scale) as f32);
+                            }
+                        }
+                    }
+                }
+                VelocityAxis::Vertical => {
+                    velocity[1] = f64::from(velocity[1].clamp(min, max) as f32);
+                }
+                VelocityAxis::VerticalUp => {
+                    if velocity[1] > 0.0 {
+                        velocity[1] = f64::from(velocity[1].clamp(min, max) as f32);
+                    }
+                }
+            },
         }
         false
     }
 
     pub(crate) fn valid(self) -> bool {
         match self {
-            Self::Delta(delta) | Self::Impulse(delta) => {
+            Self::Delta(delta) | Self::Impulse(delta) | Self::SetVelocity(delta) => {
                 delta.iter().all(|value| (*value as f32).is_finite())
             }
-            Self::HorizontalCap(cap) => (cap as f32).is_finite() && cap >= 0.0,
+            Self::SetHorizontalVelocity(delta) => {
+                delta.iter().all(|value| (*value as f32).is_finite())
+            }
+            Self::HorizontalCap(cap) | Self::CapAxisSpeed { max: cap, .. } => {
+                (cap as f32).is_finite() && cap >= 0.0
+            }
             Self::VerticalImpulse { vertical, delta } => {
                 (vertical as f32).is_finite()
                     && Self::Delta(delta).valid()
                     && (vertical as f32 + delta[1] as f32).is_finite()
+            }
+            Self::SetAxisSpeed { value, .. } => (value as f32).is_finite(),
+            Self::ScaleAxisSpeed { factor, .. } => (factor as f32).is_finite() && factor >= 0.0,
+            Self::ClampAxisSpeed { min, max, .. } => {
+                (min as f32).is_finite() && (max as f32).is_finite() && min <= max
             }
         }
     }
@@ -116,6 +291,7 @@ pub(crate) fn sample_movement_flags(pose: &Movement) -> Option<u16> {
 
 pub struct Mover {
     base: MoverSettings,
+    mover_override: Option<MoverSettings>,
     category: u16,
     probe: GroundProbe,
     body: CharacterBody,
@@ -123,13 +299,33 @@ pub struct Mover {
     modifiers: ModifierTimeline,
     cinematic_aim: Option<[i32; 2]>,
     authored_facing: Option<[i32; 2]>,
-    player_input_blocked: bool,
+    tether: Option<crate::script_init::TetherConstraint>,
+    move_request: Option<([f64; 3], f64)>,
+    player_dead: bool,
+    player_stunned: bool,
+    stop_for_stun: Option<u32>,
     velocity_changes: Vec<(u32, VelocityChange)>,
     scripted_motion: Option<(u32, ScriptedMotion)>,
     scripted_motion_frame: Option<u32>,
+    owner_move: Option<(MoveToKey, [f64; 3], f64)>,
+    owner_move_result: Option<(u32, MoveToKey, MoveOutcome)>,
+    /// Measured velocity along the last posed drive; retired when its request leaves.
+    owner_drive_velocity: [f64; 3],
+    /// Whether the last pose ran the owner-move drive AND moved the pose
+    /// (reference: the owner's correction window opens on a committed,
+    /// feet-moving drive pose only — a dt-discarded or fully seated drive
+    /// is no scripted motion). Set by `move_body`, consumed by `step`.
+    drive_pose_moved: bool,
+    actor_contact: bool,
+    corrected_input: bool,
+    ball_roll_speed: Option<f64>,
     last_command: Option<Command>,
     last_input: Option<u32>,
     pose: Movement,
+    #[cfg(feature = "lua-mods")]
+    mod_gravity_scale: f64,
+    #[cfg(feature = "lua-mods")]
+    mod_speed_scale: f64,
     #[cfg(any(test, feature = "inspector"))]
     last_ground_probe: Option<crate::game_debug::DebugGroundProbe>,
     #[cfg(any(test, feature = "inspector"))]
@@ -147,6 +343,7 @@ impl Mover {
         let position = position.map(snap);
         Ok(Self {
             base,
+            mover_override: None,
             category,
             probe: GroundProbe::new(&base)?,
             body: standing_body(&base, world, position, category),
@@ -154,10 +351,21 @@ impl Mover {
             modifiers: ModifierTimeline::default(),
             cinematic_aim: None,
             authored_facing: None,
-            player_input_blocked: false,
+            tether: None,
+            move_request: None,
+            player_dead: false,
+            player_stunned: false,
+            stop_for_stun: None,
             velocity_changes: Vec::new(),
             scripted_motion: None,
             scripted_motion_frame: None,
+            owner_move: None,
+            owner_move_result: None,
+            owner_drive_velocity: [0.0; 3],
+            drive_pose_moved: false,
+            actor_contact: false,
+            corrected_input: false,
+            ball_roll_speed: None,
             last_command: None,
             last_input: None,
             pose: Movement {
@@ -166,6 +374,10 @@ impl Mover {
                 gravity: base.gravity_scale,
                 ..Movement::default()
             },
+            #[cfg(feature = "lua-mods")]
+            mod_gravity_scale: 1.0,
+            #[cfg(feature = "lua-mods")]
+            mod_speed_scale: 1.0,
             #[cfg(any(test, feature = "inspector"))]
             last_ground_probe: None,
             #[cfg(any(test, feature = "inspector"))]
@@ -173,12 +385,77 @@ impl Mover {
         })
     }
 
+    /// An immutable placement probe sharing this mover's map and broken-prop state.
+    pub(crate) fn placement_probe(&self) -> CharacterBody {
+        self.body.fresh_at(self.body.capsule_pose().position)
+    }
+
     pub fn pose(&self) -> Movement {
         self.pose
     }
 
+    /// The team proxy collision category this mover queries map geometry with.
+    pub fn collision_category(&self) -> u16 {
+        self.category
+    }
+
+    fn effective_base(&self) -> &MoverSettings {
+        self.mover_override.as_ref().unwrap_or(&self.base)
+    }
+
+    pub(crate) fn set_mover_override(&mut self, override_settings: Option<MoverSettings>) {
+        if self.mover_override == override_settings {
+            return;
+        }
+        let active = override_settings.as_ref().unwrap_or(&self.base);
+        let Ok(probe) = GroundProbe::new(active) else {
+            return;
+        };
+        let mut posture = self.posture.clone();
+        posture.set_spring_limits(active);
+        let crouched = posture.crouched();
+        let (radius, segment) = crate::mover_ground::capsule(active, crouched);
+        let lift = pogo(active, crouched) as f32 + posture.spring_offset();
+        let origin = crate::mover_ground::standing_origin(self.pose.position, lift);
+        let mut body = self.body.fresh_at(origin);
+        if !matches!(body.try_resize(radius, segment + radius), Ok(true)) {
+            return;
+        }
+        self.body = body;
+        self.posture = posture;
+        self.probe = probe;
+        self.mover_override = override_settings;
+    }
+
+    pub(crate) fn eye_height(&self) -> f64 {
+        self.effective_base().eye_height(self.crouched())
+    }
+
     pub(crate) fn contact_capsule(&self) -> CapsulePose {
         self.body.capsule_pose()
+    }
+
+    pub(crate) fn set_breakables(
+        &mut self,
+        breakables: Arc<crate::collision_scene::BreakableState>,
+    ) {
+        self.body.set_breakables(breakables);
+    }
+
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn set_mod_scales(&mut self, gravity_scale: f64, speed_scale: f64) {
+        if gravity_scale.is_finite() && gravity_scale > 0.0 {
+            self.mod_gravity_scale = gravity_scale.clamp(0.05, 10.0);
+            self.pose.gravity = self.effective_base().gravity_scale * self.mod_gravity_scale;
+        }
+        if speed_scale.is_finite() && speed_scale > 0.0 {
+            self.mod_speed_scale = speed_scale.clamp(0.1, 10.0);
+        }
+    }
+
+    #[cfg(all(test, feature = "lua-mods"))]
+    pub(crate) fn mod_scales(&self) -> (f64, f64) {
+        (self.mod_gravity_scale, self.mod_speed_scale)
     }
 
     #[cfg(any(test, feature = "inspector"))]
@@ -207,10 +484,11 @@ impl Mover {
     }
 
     pub(crate) fn capsule(&self) -> (f64, f64) {
+        let base = self.effective_base();
         if self.crouched() {
-            (self.base.crouch_height, self.base.crouch_radius)
+            (base.crouch_height, base.crouch_radius)
         } else {
-            (self.base.stand_height, self.base.stand_radius)
+            (base.stand_height, base.stand_radius)
         }
     }
 
@@ -226,11 +504,25 @@ impl Mover {
         self.modifiers.track(frame, active);
     }
 
+    pub fn track_direction_modifiers(
+        &mut self,
+        frame: u32,
+        active: &BTreeMap<ModifierKey, DirectionModifier>,
+    ) {
+        self.modifiers.track_directions(frame, active);
+    }
+
     pub(crate) fn character_collision_for_snapshot(&self, admitted_at: u32) -> bool {
         // Room ticks and input frames can diverge. Use the next frame on the
         // capsule's own clock to include newly started or retired intervals.
         let frame = self.pose.frame.unwrap_or(admitted_at).wrapping_add(1);
-        self.modifiers.at(frame).character_collision(&self.base)
+        self.character_collision_at(frame)
+    }
+
+    fn character_collision_at(&self, frame: u32) -> bool {
+        self.modifiers
+            .at(frame)
+            .character_collision(self.effective_base())
     }
 
     pub(crate) fn set_cinematic_aim(&mut self, aim: Option<[i32; 2]>) {
@@ -241,10 +533,71 @@ impl Mover {
         self.authored_facing = facing;
     }
 
+    pub(crate) fn set_tether(&mut self, tether: Option<crate::script_init::TetherConstraint>) {
+        self.tether = tether;
+    }
+
+    pub(crate) fn set_move_request(&mut self, request: Option<([f64; 3], f64)>) {
+        self.move_request = request;
+    }
+
     pub(crate) fn queue_velocity_change(&mut self, frame: u32, change: VelocityChange) {
-        if change.valid() {
-            self.velocity_changes.push((frame, change));
+        Self::push_merged_velocity_change(&mut self.velocity_changes, frame, change);
+    }
+
+    /// Stage a velocity edit produced by a room-triggered status script
+    /// (such as Piledriver `0x165A` or Uppercut `0x0E7D`). Non-impulse resets
+    /// and clamps apply before any external combat impulse queued for the same
+    /// frame so a victim script clears prior momentum without cancelling the
+    /// knockback that attached it.
+    pub(crate) fn queue_status_velocity_change(&mut self, frame: u32, change: VelocityChange) {
+        Self::push_status_velocity_change(&mut self.velocity_changes, frame, change);
+    }
+
+    pub(crate) fn push_status_velocity_change(
+        queue: &mut Vec<(u32, VelocityChange)>,
+        frame: u32,
+        change: VelocityChange,
+    ) {
+        if !change.valid() {
+            return;
         }
+        if matches!(change, VelocityChange::Impulse(_)) {
+            Self::push_merged_velocity_change(queue, frame, change);
+            return;
+        }
+        if let Some(index) = queue
+            .iter()
+            .position(|(due, queued)| *due == frame && matches!(queued, VelocityChange::Impulse(_)))
+        {
+            queue.insert(index, (frame, change));
+        } else {
+            queue.push((frame, change));
+        }
+    }
+
+    pub(crate) fn push_merged_velocity_change(
+        queue: &mut Vec<(u32, VelocityChange)>,
+        frame: u32,
+        change: VelocityChange,
+    ) {
+        if !change.valid() {
+            return;
+        }
+        if let VelocityChange::Impulse(incoming) = change {
+            if let Some((_, VelocityChange::Impulse(existing))) = queue
+                .iter_mut()
+                .find(|(due, queued)| *due == frame && matches!(queued, VelocityChange::Impulse(_)))
+            {
+                for axis in 0..3 {
+                    if incoming[axis].abs() > existing[axis].abs() {
+                        existing[axis] = incoming[axis];
+                    }
+                }
+                return;
+            }
+        }
+        queue.push((frame, change));
     }
 
     /// Keep the first request until its first actual pose at or after `frame`.
@@ -256,6 +609,17 @@ impl Mover {
         true
     }
 
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn force_scripted_motion(&mut self, frame: u32, motion: ScriptedMotion) {
+        self.scripted_motion = Some((frame, motion));
+    }
+
+    #[cfg(feature = "lua-mods")]
+    pub(crate) fn set_mod_facing(&mut self, yaw: i32, pitch: i32) {
+        self.pose.yaw = yaw;
+        self.pose.pitch = pitch;
+    }
+
     #[cfg(test)]
     pub(crate) fn queue_swept_displacement(
         &mut self,
@@ -265,16 +629,24 @@ impl Mover {
         self.queue_scripted_motion(frame, ScriptedMotion::Sweep(displacement))
     }
 
-    /// Drop script work that has not reached a pose on this body.
+    /// Drop queued and continuous script controls while keeping the resolved
+    /// pose, current momentum and queued external impulses.
     pub(crate) fn clear_pending_script_motion(&mut self) {
+        self.tether = None;
+        self.modifiers.clear_directions();
         self.velocity_changes
             .retain(|(_, change)| matches!(change, VelocityChange::Impulse(_)));
         self.scripted_motion = None;
+        self.owner_move = None;
+        self.move_request = None;
+        self.ball_roll_speed = None;
     }
 
     pub(crate) fn clear_pending_motion(&mut self) {
+        self.tether = None;
         self.velocity_changes.clear();
-        self.scripted_motion = None;
+        self.stop_for_stun = None;
+        self.clear_pending_script_motion();
     }
 
     pub(crate) fn has_pending_script_motion(&self) -> bool {
@@ -284,6 +656,75 @@ impl Mover {
     /// Whether this successfully completed pose moved through a script request.
     pub(crate) fn scripted_motion_at(&self, frame: u32) -> bool {
         self.scripted_motion_frame == Some(frame)
+    }
+
+    pub(crate) fn set_owner_move(&mut self, request: Option<(MoveToKey, [f64; 3], f64)>) {
+        if self.owner_move.is_some() && request.is_none() {
+            // A fixed-target drive contributes movement only while it is owned.
+            // Retire its measured component, preserving later impulses and
+            // velocity perpendicular to its path (including jump velocity).
+            for axis in 0..3 {
+                self.pose.velocity[axis] -= self.owner_drive_velocity[axis];
+            }
+            self.owner_drive_velocity = [0.0; 3];
+        }
+        self.owner_move = request;
+    }
+
+    pub(crate) fn owner_move_result(&self, frame: u32) -> Option<(MoveToKey, MoveOutcome)> {
+        self.owner_move_result
+            .filter(|(posed, _, _)| *posed == frame)
+            .map(|(_, key, outcome)| (key, outcome))
+    }
+
+    pub(crate) fn needs_owner_correction_at(&self, frame: u32) -> bool {
+        self.scripted_motion_at(frame)
+            || (self.pose.frame == Some(frame) && (self.actor_contact || self.corrected_input))
+    }
+
+    pub(crate) fn set_ball_roll_speed(&mut self, speed: Option<f64>) {
+        self.ball_roll_speed = speed.filter(|s| s.is_finite() && *s > 0.0);
+    }
+
+    /// Apply a soft horizontal separation nudge when overlapping an allied actor.
+    pub(crate) fn apply_ally_separation(
+        &mut self,
+        delta: [f64; 2],
+        blockers: &[CapsulePose],
+        dt: f64,
+    ) {
+        if delta == [0.0; 2]
+            || !delta[0].is_finite()
+            || !delta[1].is_finite()
+            || dt <= 0.0
+            || !dt.is_finite()
+            || !self
+                .pose
+                .frame
+                .is_some_and(|frame| self.character_collision_at(frame))
+        {
+            return;
+        }
+        let start = self.body.position();
+        let mut staged = self.body.fresh_at(start);
+        let Ok(moved) = staged.move_capsule_against(
+            [delta[0] as f32, 0.0, delta[1] as f32],
+            dt as f32,
+            blockers,
+        ) else {
+            return;
+        };
+        let feet = std::array::from_fn(|axis| {
+            self.pose.position[axis] + f64::from(moved.position[axis]) - f64::from(start[axis])
+        })
+        .map(snap);
+        if feet == self.pose.position {
+            return;
+        }
+        staged.teleport(self.capsule_origin(feet));
+        self.body = staged;
+        self.pose.position = feet;
+        self.actor_contact = true;
     }
 
     /// Simulate the newest command and any reconstructible poses before it.
@@ -316,8 +757,22 @@ impl Mover {
         poses(self.last_command, newest)
     }
 
-    pub(crate) fn block_player_input(&mut self, blocked: bool) {
-        self.player_input_blocked = blocked;
+    pub(crate) fn set_player_dead(&mut self, dead: bool) {
+        self.player_dead = dead;
+    }
+
+    pub(crate) fn stun(&mut self, frame: u32) {
+        self.player_stunned = true;
+        self.clear_pending_script_motion();
+        self.stop_for_stun = Some(self.stop_for_stun.map_or(frame, |due| due.min(frame)));
+    }
+
+    pub(crate) fn clear_stun(&mut self) {
+        self.player_stunned = false;
+    }
+
+    pub(crate) fn is_stunned(&self) -> bool {
+        self.player_stunned
     }
 
     pub(crate) fn step_pending<B: AsRef<[CapsulePose]>>(
@@ -336,8 +791,13 @@ impl Mover {
         };
         let blockers = blockers.as_ref().map_or(&[][..], AsRef::as_ref);
         let mut stepped = 0;
+        let mut last_stepped = None;
         for mut command in pending.by_ref().take(limit) {
-            if self.player_input_blocked {
+            let corrected_input = self.player_stunned
+                && (command.right != 0
+                    || command.forward != 0
+                    || command.buttons & (crate::commands::CROUCH | crate::commands::JUMP) != 0);
+            if self.player_dead || self.player_stunned {
                 command = Command {
                     frame: command.frame,
                     yaw: command.yaw,
@@ -345,15 +805,17 @@ impl Mover {
                     ..Command::default()
                 };
             }
+            last_stepped = Some(command);
             if let Some(aim) = self.cinematic_aim.or(self.authored_facing) {
                 [command.yaw, command.pitch] = aim;
             }
             self.step_pose(rays, command, dt, blockers)?;
+            self.corrected_input = corrected_input;
             after_pose(self, command);
             stepped += 1;
         }
-        if stepped != 0 && pending.len() == 0 {
-            self.last_command = Some(pending.newest());
+        if let Some(command) = last_stepped.filter(|_| pending.len() == 0) {
+            self.last_command = Some(command);
         }
         Ok(stepped)
     }
@@ -366,14 +828,41 @@ impl Mover {
         blockers: &[CapsulePose],
     ) -> Result<(), HullContactError> {
         let active = self.modifiers.at(command.frame);
-        let settings = active.settings(&self.base);
+        let base_settings = *self.effective_base();
+        #[cfg(feature = "lua-mods")]
+        let settings = {
+            let mut settings = active.settings(&base_settings);
+            if (self.mod_gravity_scale - 1.0).abs() > 1e-6 {
+                settings.gravity_scale *= self.mod_gravity_scale;
+            }
+            if (self.mod_speed_scale - 1.0).abs() > 1e-6 {
+                settings.run_forward *= self.mod_speed_scale;
+                settings.run_backward *= self.mod_speed_scale;
+                settings.run_strafe *= self.mod_speed_scale;
+                settings.crouch_forward *= self.mod_speed_scale;
+                settings.crouch_backward *= self.mod_speed_scale;
+                settings.crouch_strafe *= self.mod_speed_scale;
+            }
+            settings
+        };
+        #[cfg(not(feature = "lua-mods"))]
+        let mut settings = active.settings(&base_settings);
+        #[cfg(feature = "lua-mods")]
+        let mut settings = settings;
+        if let Some(roll_speed) = self.ball_roll_speed {
+            settings.run_forward = settings.run_forward.max(roll_speed);
+            settings.run_backward = settings.run_backward.max(roll_speed);
+            settings.run_strafe = settings.run_strafe.max(roll_speed);
+        }
         let blockers = if settings.character_collision != 0 {
             blockers
         } else {
             &[]
         };
         self.scripted_motion_frame = None;
+        self.owner_move_result = None;
         let mut scripted_motion_changed = false;
+        let mut swept_actor_contact = false;
         if self
             .scripted_motion
             .is_some_and(|(frame, _)| frame <= command.frame)
@@ -384,27 +873,80 @@ impl Mover {
                 let before = self.pose.position;
                 match motion {
                     ScriptedMotion::Sweep(displacement) => {
-                        self.apply_swept_displacement(displacement, dt, blockers)?;
+                        swept_actor_contact =
+                            self.apply_swept_displacement(displacement, dt, blockers)?;
                     }
                     ScriptedMotion::Relocate(relocation) => {
                         self.apply_relocation(relocation, blockers)?;
+                    }
+                    ScriptedMotion::Teleport(relocation) => {
+                        self.apply_teleport(relocation, blockers)?;
                     }
                 }
                 scripted_motion_changed = self.pose.position != before;
             }
         }
         let mut launched = false;
+        let mut velocity_edited = false;
+        if self
+            .stop_for_stun
+            .is_some_and(|frame| frame <= command.frame)
+        {
+            self.stop_for_stun = None;
+            velocity_edited = self.pose.velocity[0] != 0.0 || self.pose.velocity[2] != 0.0;
+            self.pose.velocity[0] = 0.0;
+            self.pose.velocity[2] = 0.0;
+            scripted_motion_changed |= velocity_edited;
+        }
         self.velocity_changes.retain(|&(frame, change)| {
             if frame <= command.frame {
                 let before = self.pose.velocity;
-                launched |= change.apply(&mut self.pose.velocity);
+                launched |= change.apply_with_jump(&mut self.pose.velocity, settings.jump_speed);
+                if self.pose.velocity[1] > 0.0 && before[1] <= 0.0 {
+                    launched = true;
+                }
+                velocity_edited |= self.pose.velocity != before;
                 scripted_motion_changed |=
-                    matches!(change, VelocityChange::Impulse(_)) && self.pose.velocity != before;
+                    !matches!(change, VelocityChange::Delta(_)) && self.pose.velocity != before;
                 false
             } else {
                 true
             }
         });
+        #[cfg(any(test, feature = "inspector"))]
+        if velocity_edited && std::env::var_os("ORPHEUS_VELOCITY_TRACE").is_some() {
+            eprintln!("motion-applied frame={} velocity={:?} launched={} flags={} move={:?} owner={:?}",
+                command.frame, self.pose.velocity, launched, self.posture.flags, self.move_request, self.owner_move);
+        }
+        let move_to_velocity = self.move_request.and_then(|(dest, speed)| {
+            let delta = [
+                dest[0] - self.pose.position[0],
+                dest[1] - self.pose.position[1],
+                dest[2] - self.pose.position[2],
+            ];
+            let dist = delta[0].hypot(delta[1]).hypot(delta[2]);
+            if dist <= 0.1 || !dist.is_finite() || speed <= 0.0 {
+                return None;
+            }
+            let step_speed = speed.min(dist / dt.max(1e-4));
+            let scale = step_speed / dist;
+            let hop_y = if dist > 2.2
+                && (-0.25..0.75).contains(&delta[1])
+                && self.posture.ground() == Ground::Standing
+            {
+                4.8
+            } else {
+                delta[1] * scale
+            };
+            Some([delta[0] * scale, hop_y, delta[2] * scale])
+        });
+        if let Some(mv) = move_to_velocity {
+            self.pose.velocity = mv;
+            if mv[1] > 0.0 {
+                launched = true;
+            }
+            scripted_motion_changed = true;
+        }
         if launched && self.pose.velocity[1] > 0.0 {
             self.posture.begin_velocity_launch();
         }
@@ -419,7 +961,7 @@ impl Mover {
             input.pitch = pitch;
             input.pitch_held = false;
         }
-        let probe = self.probe.probe(
+        let mut probe = self.probe.probe(
             rays,
             self.body.world(),
             &settings,
@@ -433,6 +975,42 @@ impl Mover {
             dt,
             self.category,
         )?;
+        // Allow standing solidly on top of an enemy actor's head capsule.
+        let mut standing_on_actor = false;
+        if !blockers.is_empty() && self.pose.velocity[1] <= 0.5 {
+            let self_radius = if self.posture.crouched() {
+                settings.crouch_radius
+            } else {
+                settings.stand_radius
+            };
+            let feet_y = self.pose.position[1];
+            let mut best_crown: Option<f64> = None;
+            for blocker in blockers {
+                let b_top = f64::from(blocker.position[1] + blocker.top + blocker.radius);
+                let dx = self.pose.position[0] - f64::from(blocker.position[0]);
+                let dz = self.pose.position[2] - f64::from(blocker.position[2]);
+                let min_dist = self_radius + f64::from(blocker.radius);
+                if dx.hypot(dz) < min_dist
+                    && feet_y >= b_top - 0.55
+                    && feet_y <= b_top + settings.step_down + 0.15
+                    && best_crown.is_none_or(|prev| b_top > prev)
+                {
+                    best_crown = Some(b_top);
+                }
+            }
+            if let Some(crown_y) = best_crown {
+                if probe.ground.is_none_or(|hit| crown_y > hit.y) {
+                    probe.ground = Some(crate::collision_index::GroundHit {
+                        y: crown_y,
+                        normal: [0.0, 1.0, 0.0],
+                        plane_offset: 0.0,
+                        mask: self.category,
+                        surface: 0,
+                    });
+                    standing_on_actor = true;
+                }
+            }
+        }
         #[cfg(any(test, feature = "inspector"))]
         {
             let origin = self.pose.position;
@@ -449,7 +1027,7 @@ impl Mover {
         self.posture.advance(
             PostureStep {
                 command: &command,
-                base: &self.base,
+                base: &base_settings,
                 values: &settings,
                 mods: &active,
                 probe,
@@ -458,23 +1036,64 @@ impl Mover {
             },
             &mut self.pose.position,
             &mut self.pose.velocity,
-            |radius, top| self.body.try_resize(radius, top),
+            |radius, top| self.body.try_resize_against(radius, top, blockers),
         )?;
         let ground = self.posture.ground();
-        let velocity = VelocityStep {
-            base: &self.base,
-            settings: &settings,
-            input,
-            ground,
-            crouched: self.posture.crouched(),
-            dt,
-        }
-        .advance(self.pose.velocity);
-        if ground != Ground::Standing {
+        let velocity = if let Some(mv) = move_to_velocity {
+            mv
+        } else {
+            let mut velocity = VelocityStep {
+                base: &base_settings,
+                settings: &settings,
+                input,
+                ground,
+                crouched: self.posture.crouched(),
+                dt,
+            }
+            .advance(self.pose.velocity);
+            #[cfg(any(test, feature = "inspector"))]
+            if velocity_edited && std::env::var_os("ORPHEUS_VELOCITY_TRACE").is_some() {
+                eprintln!("motion-step frame={} input={:?} before={:?} after={:?} ground={:?} gravity={} air_decel=[{},{},{}] speed={} intent32={} intent33={} intent34={} intent35={}",
+                    command.frame, input, self.pose.velocity, velocity, ground, settings.gravity_scale,
+                    settings.decel_air_base, settings.decel_air_base_speed, settings.decel_air_per_speed,
+                    settings.run_forward,active.intent(32,30.0),active.intent(33,30.0),
+                    active.intent(34,10.0),active.intent(35,1.0));
+            }
+            active.apply_velocity(&mut velocity, settings.jump_speed);
+            #[cfg(any(test, feature = "inspector"))]
+            if velocity_edited && std::env::var_os("ORPHEUS_VELOCITY_TRACE").is_some() {
+                eprintln!("motion-modified frame={} velocity={:?}",command.frame,velocity);
+            }
+            velocity
+        };
+        if ground != Ground::Standing && move_to_velocity.is_none() {
             self.posture.apply_fall(settings.gravity_scale, dt);
         }
         let normal = probe.ground.map_or([0.0, 1.0, 0.0], |hit| hit.normal);
-        let vertical = self.move_body(rays, velocity, normal, dt, command.frame, blockers)?;
+        // A pre-cast jump is history, not a jump request on the terminal pose.
+        let allow_arrival_settle = settings.gravity_scale > 0.0
+            && active.intent(
+                crate::mover_modifiers::JUMP_INTENT,
+                f64::from(u8::from(command.buttons & crate::commands::JUMP != 0)),
+            ) <= 0.5
+            && !velocity_edited
+            && !scripted_motion_changed;
+        let (vertical, actor_contact, tether_limited) = self.move_body(
+            rays,
+            velocity,
+            normal,
+            dt,
+            command.frame,
+            blockers,
+            &settings,
+            allow_arrival_settle,
+            standing_on_actor,
+        )?;
+        // Reference parity: the owner's correction window opens on a pose
+        // whose dt-valid drive actually moved the feet, not on every frame
+        // with a pending request (a dt-discarded or fully-seated drive runs
+        // ordinary motion, not scripted motion).
+        scripted_motion_changed |= self.drive_pose_moved || tether_limited;
         self.posture.finish_fall(settings.gravity_scale, vertical);
 
         if input.throttles != [0; 2] {
@@ -497,6 +1116,9 @@ impl Mover {
         self.pose.spring_speed = f64::from(self.posture.spring_speed());
         self.pose.fall = self.posture.fall;
         self.scripted_motion_frame = scripted_motion_changed.then_some(command.frame);
+        // A clipped sweep can leave the snapped pose unchanged while still
+        // needing to correct the owner's prediction of that displacement.
+        self.actor_contact = swept_actor_contact || actor_contact || standing_on_actor;
         Ok(())
     }
 
@@ -505,12 +1127,13 @@ impl Mover {
         displacement: SweptDisplacement,
         dt: f64,
         actor_capsules: &[CapsulePose],
-    ) -> Result<(), HullContactError> {
+    ) -> Result<bool, HullContactError> {
         let start = self.body.position();
         let mut staged = self.body.fresh_at(start);
-        let end = staged
-            .move_capsule_against(displacement.delta(), dt as f32, actor_capsules)?
-            .position;
+        let movement =
+            staged.move_capsule_against(displacement.delta(), dt as f32, actor_capsules)?;
+        let actor_contact = movement.actor_contact;
+        let end = movement.position;
         let feet = std::array::from_fn(|axis| {
             self.pose.position[axis] + f64::from(end[axis]) - f64::from(start[axis])
         })
@@ -518,6 +1141,19 @@ impl Mover {
         staged.teleport(self.capsule_origin(feet));
         self.body = staged;
         self.pose.position = feet;
+        Ok(actor_contact)
+    }
+
+    pub(crate) fn set_room_contacts(
+        &mut self,
+        world: Arc<ContactWorld>,
+        carry: Option<[f64; 3]>,
+        dt: f64,
+    ) -> Result<(), HullContactError> {
+        if let Some(displacement) = carry.and_then(SweptDisplacement::new) {
+            self.apply_swept_displacement(displacement, dt, &[])?;
+        }
+        self.body.set_contact_layer(world);
         Ok(())
     }
 
@@ -543,11 +1179,34 @@ impl Mover {
         Ok(())
     }
 
+    fn apply_teleport(
+        &mut self,
+        relocation: Relocation,
+        blockers: &[CapsulePose],
+    ) -> Result<(), HullContactError> {
+        let Some(feet) = relocation.teleport_destination().map(|feet| feet.map(snap)) else {
+            return Ok(());
+        };
+        let origin = self.capsule_origin(feet);
+        if self.body.relocate_if_clear(origin, blockers)? {
+            self.pose.position = feet;
+            return Ok(());
+        }
+        let lifted = [feet[0], feet[1] + 0.35, feet[2]];
+        let lifted_origin = self.capsule_origin(lifted);
+        if self.body.relocate_if_clear(lifted_origin, blockers)? {
+            self.pose.position = lifted;
+        }
+        Ok(())
+    }
+
     fn capsule_origin(&self, [x, y, z]: [f64; 3]) -> [f32; 3] {
-        let lift = pogo(&self.base, self.posture.crouched()) as f32 + self.posture.spring_offset();
+        let lift = pogo(self.effective_base(), self.posture.crouched()) as f32
+            + self.posture.spring_offset();
         [x as f32, (y + f64::from(lift)) as f32, z as f32]
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn move_body(
         &mut self,
         rays: &TriangleIndex,
@@ -556,8 +1215,12 @@ impl Mover {
         dt: f64,
         _frame: u32,
         blockers: &[CapsulePose],
-    ) -> Result<f64, HullContactError> {
+        settings: &MoverSettings,
+        allow_arrival_settle: bool,
+        standing_on_actor: bool,
+    ) -> Result<(f64, bool, bool), HullContactError> {
         let grounded = self.posture.ground() == Ground::Standing;
+        self.drive_pose_moved = false;
         let [x, y, z] = velocity;
         let velocity = if grounded && (x * x + y * y) + z * z >= EPSILON {
             along_ground([x, z], normal)
@@ -567,13 +1230,52 @@ impl Mover {
         let [x, y, z] = velocity.map(|axis| axis as f32);
         let dt = dt as f32;
         let rise = self.posture.spring_speed();
-        let displacement = [
+        // Replace this pose's displacement, not the capsule solver. The
+        // measured sweep velocity seeds ordinary movement after scope exit.
+        // A drive whose whole step falls under the quantisation is dropped
+        // for this pose: the driven velocity reads the authored zero and no
+        // ending fires (reference mover.py:942-946, 215).
+        let drive = self.owner_move.filter(|(_, _, speed)| {
+            speed.is_finite() && f64::from(dt).is_finite() && *speed * f64::from(dt) >= SCRIPT_STEP
+        });
+        let [x, y, z] = if self.owner_move.is_some() && drive.is_none() {
+            [0.0, 0.0, 0.0]
+        } else {
+            [x, y, z]
+        };
+        let ordinary_displacement = [
             ((0.0 * rise + x) * dt) + 0.0,
             ((rise + y) * dt) + 0.0,
             ((0.0 * rise + z) * dt) + 0.0,
         ];
+        let start = self.body.position();
+        let previous_feet = self.pose.position;
+        let displacement = drive.map_or(ordinary_displacement, |(_, destination, speed)| {
+            let delta = std::array::from_fn::<_, 3, _>(|i| destination[i] - previous_feet[i]);
+            let length = distance(delta);
+            let step = (speed * f64::from(dt)).min(length).min(32.0);
+            delta.map(|axis| {
+                if length > 0.0 {
+                    (axis * step / length) as f32
+                } else {
+                    0.0
+                }
+            })
+        });
+        // Constrain the same proposed step that reaches map and actor collision,
+        // after the current input, script impulses, ground slope and spring.
+        let limited = self
+            .tether
+            .and_then(|tether| tether.constrain_step(previous_feet, displacement.map(f64::from)));
+        let (displacement, velocity) = if let Some(step) = limited {
+            let step = step.map(|axis| axis as f32);
+            (step, [step[0] / dt, step[1] / dt - rise, step[2] / dt])
+        } else {
+            (displacement, [x, y, z])
+        };
         let movement = self.body.move_capsule_against(displacement, dt, blockers)?;
-        let [mut x, mut y, mut z] = clip_velocity([x, y, z], movement.planes).map(f64::from);
+        let actor_contact = movement.actor_contact;
+        let [mut x, mut y, mut z] = clip_velocity(velocity, movement.planes).map(f64::from);
         if grounded {
             let squared = (x * x + y * y) + z * z;
             let flat = x * x + z * z;
@@ -584,27 +1286,47 @@ impl Mover {
         }
         self.posture.flags =
             (self.posture.flags & !TOUCHING) | (u32::from(movement.touching) * TOUCHING);
-        let lift = pogo(&self.base, self.posture.crouched()) as f32 + self.posture.spring_offset();
-        let [px, py, pz] = movement.position;
+        // Preserve wall-ride / wall-climb vertical glide when touching a wall with
+        // reduced gravity so Lúcio/Genji/Hanzo are not dragged down by wall friction.
+        if !grounded && movement.touching && settings.gravity_scale <= 0.25 && y < 0.0 {
+            y = 0.0;
+        }
+        let active_base = *self.mover_override.as_ref().unwrap_or(&self.base);
+        let lift =
+            pogo(&active_base, self.posture.crouched()) as f32 + self.posture.spring_offset();
+        #[cfg(any(test, feature = "inspector"))]
+        let contact_planes: Vec<[f64; 3]> = movement
+            .planes
+            .iter()
+            .take(crate::game_debug::MAX_DEBUG_MOVER_NORMALS)
+            .map(|plane| plane.normal.map(f64::from))
+            .collect();
+        let capsule_end = movement.position;
+        let [px, py, pz] = capsule_end;
         let feet = f64::from(py - lift);
-        let floor = rays.lowest() - ABYSS;
-        self.pose.position = [f64::from(px), feet.max(floor), f64::from(pz)].map(snap);
+        let floor = abyss_floor(rays.lowest());
+        let feet_raw = [f64::from(px), feet.max(floor), f64::from(pz)];
+        self.pose.position = std::array::from_fn(|i| {
+            let v = feet_raw[i];
+            if v.is_finite() {
+                snap(v.clamp(-8000.0, 8000.0))
+            } else {
+                previous_feet[i]
+            }
+        });
         #[cfg(any(test, feature = "inspector"))]
         {
             let point = self.pose.position;
             self.last_contact_normals.clear();
-            self.last_contact_normals.extend(
-                movement
-                    .planes
-                    .iter()
-                    .take(crate::game_debug::MAX_DEBUG_MOVER_NORMALS)
-                    .map(|plane| crate::game_debug::DebugContactNormal {
+            self.last_contact_normals
+                .extend(contact_planes.into_iter().map(|normal| {
+                    crate::game_debug::DebugContactNormal {
                         tick: _frame,
                         entity: 0,
                         point,
-                        normal: plane.normal.map(f64::from),
-                    }),
-            );
+                        normal,
+                    }
+                }));
         }
         let [px, py, pz] = self.pose.position;
         self.body
@@ -612,9 +1334,126 @@ impl Mover {
         if feet < floor {
             y = 0.0;
         }
-        self.pose.velocity = [x, y, z].map(snap);
-        Ok(y)
+        if let Some((key, destination, _)) = drive {
+            // The drive branch ran (dt-valid): the pose counts as scripted
+            // motion for the owner's correction window only if the drive
+            // actually moved the feet (reference: server_motion opens the
+            // window on a committed, feet-moving drive pose; a fully seated
+            // drive commits no motion).
+            self.drive_pose_moved = self.pose.position != previous_feet;
+            let applied = std::array::from_fn::<_, 3, _>(|i| capsule_end[i] - start[i]);
+            [x, y, z] = applied.map(|delta| f64::from(delta / dt));
+            if grounded && self.drive_pose_moved && y > 0.0 && py > previous_feet[1] {
+                // Check the committed feet without the standing step-down band
+                // that can reseat the mover on the old floor.
+                let support = self.probe.probe(
+                    rays,
+                    self.body.world(),
+                    settings,
+                    ProbePose {
+                        feet: [px, py - SCRIPT_STEP, pz],
+                        velocity: [x, y, z],
+                        spring: self.posture.spring_offset(),
+                        crouched: self.posture.crouched(),
+                        airborne: true,
+                    },
+                    f64::from(dt),
+                    self.category,
+                )?;
+                // Keep upstream crown support if it still reaches the feet.
+                let crown_support = standing_on_actor
+                    && blockers.iter().any(|blocker| {
+                        let crown = f64::from(blocker.position[1] + blocker.top + blocker.radius);
+                        let radius = f64::from(blocker.radius)
+                            + if self.posture.crouched() {
+                                settings.crouch_radius
+                            } else {
+                                settings.stand_radius
+                            };
+                        (py - crown).abs() <= SCRIPT_STEP
+                            && (px - f64::from(blocker.position[0]))
+                                .hypot(pz - f64::from(blocker.position[2]))
+                                < radius
+                    });
+                if !crown_support && support.ground.is_none_or(|hit| hit.y < py - SCRIPT_STEP) {
+                    self.posture.begin_velocity_launch();
+                }
+            }
+            // RAW solver feet, exactly as the reference (whose position is
+            // float, not the wire grid): the drive ends when the remaining
+            // distance is within the quantisation (arrival) or this pose
+            // closed less than half a quantisation of the line (geometric
+            // block). Anything that keeps closing the line — a graze along
+            // a face included — keeps the drive alive on the measured sweep
+            // velocity. The wire-grid snap stays for pose/records; measuring
+            // on it would let the half-up ratchet fake one grid tick of
+            // progress per pose on a head-on press and tunnel the capsule.
+            let delta = std::array::from_fn::<_, 3, _>(|i| destination[i] - previous_feet[i]);
+            let whole = distance(delta);
+            let remaining = distance(std::array::from_fn(|i| destination[i] - feet_raw[i]));
+            let outcome = if remaining <= SCRIPT_STEP {
+                Some(MoveOutcome::Arrived)
+            } else if whole - remaining < SCRIPT_STEP / 2.0 {
+                Some(MoveOutcome::Blocked)
+            } else {
+                None
+            };
+            self.owner_move_result = outcome.map(|outcome| (_frame, key, outcome));
+            // A world target at walkable surface height is a stop point on
+            // normal arrival. Check map support at the target AND the actual
+            // terminal feet; the pre-sweep probe does not establish either.
+            // Do not change posture or remove sideways solver motion.
+            if outcome == Some(MoveOutcome::Arrived)
+                && allow_arrival_settle
+                && whole > 0.0
+                && [destination, self.pose.position]
+                    .into_iter()
+                    .all(|[px, py, pz]| {
+                        rays.ground(px, pz, py + SCRIPT_STEP, py - SCRIPT_STEP, self.category)
+                            .is_some_and(|hit| {
+                                hit.surface & NOT_GROUND == 0
+                                    && hit.normal[1]
+                                        > self
+                                            .base
+                                            .max_slope
+                                            .to_radians()
+                                            .clamp(0.0, 1.5707845)
+                                            .cos()
+                            })
+                    })
+            {
+                let axis = delta.map(|v| v / whole);
+                let forward = (x * axis[0] + y * axis[1] + z * axis[2]).max(0.0);
+                [x, y, z] = std::array::from_fn(|i| [x, y, z][i] - axis[i] * forward);
+            }
+        }
+        self.pose.velocity = [x, y, z].map(|v| {
+            if v.is_finite() {
+                snap(v.clamp(-500.0, 500.0))
+            } else {
+                0.0
+            }
+        });
+        self.owner_drive_velocity = drive.map_or([0.0; 3], |(_, destination, _)| {
+            let delta = std::array::from_fn::<_, 3, _>(|axis| destination[axis] - previous_feet[axis]);
+            let length = distance(delta);
+            if length <= 0.0 { return [0.0; 3]; }
+            let axis = delta.map(|value| value / length);
+            let forward = self.pose.velocity.iter().zip(axis).map(|(value, axis)| value * axis)
+                .sum::<f64>().max(0.0);
+            axis.map(|value| value * forward)
+        });
+        Ok((y, actor_contact, limited.is_some()))
     }
+}
+
+/// Position quantisation, the reference mover's `STEP`
+/// (mover.py:215; engine constant 0x7FF789B77730). Scripted drives
+/// compare progress against it, not against an invented epsilon.
+const SCRIPT_STEP: f64 = 1.0 / 1024.0;
+
+fn distance(delta: [f64; 3]) -> f64 {
+    delta.into_iter().fold(0.0, f64::hypot)
 }
 
 fn along_ground([x, z]: [f64; 2], [nx, ny, nz]: [f64; 3]) -> [f64; 3] {
@@ -670,6 +1509,416 @@ mod tests {
         assert_eq!(fixture["case_id"], "native-swept-displacement.synthetic.v1");
         assert_eq!(fixture["evidence"], "synthetic-native");
         fixture
+    }
+
+    #[test]
+    fn grounded_crouch_release_waits_for_clearance_from_other_actors() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            stand_height: f64,
+            stand_radius: f64,
+            crouch_height: f64,
+            crouch_radius: f64,
+            floor_lift: f64,
+            blocker_feet: [[f64; 3]; 2],
+        }
+        let case: Case = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/actor-stance-clearance-v1.json"
+        ))
+        .unwrap();
+        let settings = MoverSettings {
+            stand_height: case.stand_height,
+            stand_radius: case.stand_radius,
+            crouch_height: case.crouch_height,
+            crouch_radius: case.crouch_radius,
+            stand_pogo: case.floor_lift,
+            crouch_pogo: case.floor_lift,
+            ..MoverSettings::default()
+        };
+        let ground = TriangleIndex::new([crate::collision_index::SceneTriangle {
+            vertices: [[-10.0, 0.0, -10.0], [0.0, 0.0, 10.0], [10.0, 0.0, -10.0]],
+            mask: 0x18,
+            surface: 0,
+        }])
+        .unwrap();
+        let geometry = Arc::new(ContactWorld::new(Vec::new()).unwrap());
+        let step = |mover: &mut Mover, frame, buttons, blockers: &[CapsulePose]| {
+            mover
+                .step_against(
+                    &ground,
+                    Command {
+                        frame,
+                        buttons,
+                        ..Command::default()
+                    },
+                    0.016,
+                    blockers,
+                    |_, _| {},
+                )
+                .unwrap();
+        };
+        for feet in case.blocker_feet {
+            let blocker = crate::mover_ground::standing_capsule(&settings, feet);
+            let mut mover = Mover::new(settings, Arc::clone(&geometry), [0.0; 3], 0, 0x18).unwrap();
+            let standing = mover.contact_capsule();
+            step(&mut mover, 1, CROUCH, &[]);
+            assert!(mover.crouched());
+            assert_eq!(mover.posture.ground(), Ground::Standing);
+            let crouched = mover.contact_capsule();
+            let position = mover.pose().position;
+            for frame in 2..=3 {
+                step(&mut mover, frame, 0, &[blocker]);
+                let actual = mover.contact_capsule();
+                assert!(mover.crouched(), "blocker at {feet:?}");
+                assert_eq!((actual.radius, actual.top), (crouched.radius, crouched.top));
+                assert_eq!(mover.pose().position, position);
+                assert_eq!(mover.pose().crouch_frame, None);
+                assert!(!mover.needs_owner_correction_at(frame));
+            }
+            step(&mut mover, 4, 0, &[]);
+            let actual = mover.contact_capsule();
+            assert!(!mover.crouched());
+            assert_eq!((actual.radius, actual.top), (standing.radius, standing.top));
+            assert_eq!(mover.pose().position, position);
+            assert_eq!(mover.pose().crouch_frame, Some(4));
+        }
+    }
+
+    #[test]
+    fn owner_move_takeoff_keeps_the_first_two_swept_poses() {
+        use crate::{collision_index::SceneTriangle, mover_correction::CorrectionHistory};
+
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/native-owner-move-takeoff-v1.json"
+        ))
+        .unwrap();
+        let dt = fixture["input"]["dt"].as_f64().unwrap();
+        let speed = fixture["input"]["speed"].as_f64().unwrap();
+        let target = std::array::from_fn(|i| fixture["input"]["target"][i].as_f64().unwrap());
+        let minimum_y = fixture["expected"]["minimum_second_feet_y"]
+            .as_f64()
+            .unwrap();
+        let sample_bits = fixture["expected"]["rising_airborne_sample_bits"]
+            .as_u64()
+            .unwrap();
+        let rays = TriangleIndex::new([SceneTriangle {
+            vertices: [[-10.0, 0.0, -10.0], [0.0, 0.0, 10.0], [10.0, 0.0, -10.0]],
+            mask: 0x18,
+            surface: 0,
+        }])
+        .unwrap();
+        let mut mover = Mover::new(
+            MoverSettings::default(),
+            Arc::new(ContactWorld::new(vec![]).unwrap()),
+            [0.0; 3],
+            0,
+            0x18,
+        )
+        .unwrap();
+        let key = MoveToKey {
+            instance: 1,
+            raw: 0,
+            activation: 1,
+            start_ms: 0,
+        };
+        mover.set_owner_move(Some((key, target, speed)));
+        let mut history = CorrectionHistory::new(1, 1);
+        let mut observed = Vec::new();
+        for frame in 1..=2 {
+            mover
+                .step(
+                    &rays,
+                    Command {
+                        frame,
+                        ..Command::default()
+                    },
+                    dt,
+                    |_, _| {},
+                )
+                .unwrap();
+            let pose = mover.pose();
+            let probe = mover.last_ground_probe.unwrap();
+            assert!(mover.scripted_motion_at(frame));
+            history.swept_motion(frame, 16_000);
+            assert!(history.record(pose));
+            let correction = history
+                .candidate(frame, true)
+                .unwrap()
+                .update()
+                .movement
+                .unwrap();
+            assert_eq!(correction.position, pose.position);
+            assert_eq!(correction.velocity, pose.velocity);
+            assert_eq!(correction.flags, pose.flags);
+            let sample = sample_movement_flags(&pose).unwrap();
+            eprintln!(
+                "frame={frame} pre_support={:?} feet={:?} velocity={:?} flags={:#x} sample={sample:#x}",
+                probe.hit, pose.position, pose.velocity, pose.flags
+            );
+            observed.push((probe.hit, pose, sample));
+        }
+        assert!(
+            observed[0].0.is_some(),
+            "the cast begins with real floor support"
+        );
+        assert!(
+            observed[1].1.position[1] > minimum_y,
+            "the second sweep must not reseat on the old floor"
+        );
+        assert!(
+            observed
+                .iter()
+                .all(|(_, _, sample)| u64::from(sample & 7) == sample_bits),
+            "both committed poses are rising and airborne"
+        );
+        assert!(observed[1].0.is_none());
+    }
+
+    #[test]
+    fn owner_move_up_a_supported_slope_stays_standing() {
+        use crate::collision_index::SceneTriangle;
+
+        let rays = TriangleIndex::new([SceneTriangle {
+            vertices: [[-10.0, -5.0, -10.0], [0.0, 0.0, 10.0], [10.0, 5.0, -10.0]],
+            mask: 0x18,
+            surface: 0,
+        }])
+        .unwrap();
+        let mut mover = Mover::new(
+            MoverSettings::default(),
+            Arc::new(ContactWorld::new(vec![]).unwrap()),
+            [0.0; 3],
+            0,
+            0x18,
+        )
+        .unwrap();
+        let key = MoveToKey {
+            instance: 1,
+            raw: 0,
+            activation: 1,
+            start_ms: 0,
+        };
+        mover.set_owner_move(Some((key, [4.0, 2.0, 0.0], 20.0)));
+        for frame in 1..=2 {
+            mover
+                .step(
+                    &rays,
+                    Command {
+                        frame,
+                        ..Command::default()
+                    },
+                    0.016,
+                    |_, _| {},
+                )
+                .unwrap();
+            assert!(mover.last_ground_probe.unwrap().grounded);
+            let pose = mover.pose();
+            assert!(pose.velocity[1] > 0.0);
+            assert!((pose.position[1] - pose.position[0] * 0.5).abs() <= SCRIPT_STEP);
+            assert_eq!(sample_movement_flags(&pose).unwrap() & 7, 6);
+        }
+    }
+
+    #[test]
+    fn withdrawing_an_airborne_drive_preserves_external_velocity() {
+        let case: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/genji-authored-dash-v1.json")).unwrap();
+        let external: [f64; 3] = serde_json::from_value(case["input"]["external_velocity"].clone()).unwrap();
+        let empty = TriangleIndex::new([]).unwrap();
+        let mut mover = Mover::new(MoverSettings::default(),
+            Arc::new(ContactWorld::new(vec![]).unwrap()), [0.0, 5.0, 0.0], 0, 0x18).unwrap();
+        let key = MoveToKey { instance: 1, raw: 0, activation: 1, start_ms: 0 };
+        mover.set_owner_move(Some((key, [15.0, 5.0, 0.0], 50.0)));
+        mover.step(&empty, Command { frame: 1, ..Default::default() }, 0.016, |_, _| {}).unwrap();
+        assert!(mover.pose.velocity[0] > 49.0);
+        let before = mover.pose.velocity;
+        let drive = mover.owner_drive_velocity;
+        for axis in 0..3 { mover.pose.velocity[axis] += external[axis]; }
+        mover.set_owner_move(None);
+        for axis in 0..3 {
+            assert!((mover.pose.velocity[axis] - (before[axis] - drive[axis] + external[axis])).abs() < 1e-8);
+        }
+        assert!(mover.pose.velocity[0] < 5.0, "the 50m/s dash must not leak into free movement");
+        let released = mover.pose.velocity;
+        mover.set_owner_move(None);
+        assert_eq!(mover.pose.velocity, released, "withdrawal consumes only one contribution");
+
+        // A request that never produced a pose owns no measured velocity.
+        mover.set_owner_move(Some((key, [15.0, 5.0, 0.0], 50.0)));
+        mover.set_owner_move(None);
+        assert_eq!(mover.pose.velocity, released);
+    }
+
+    #[test]
+    fn owner_move_supported_arrival_only_retires_forward_drive() {
+        use crate::collision_index::SceneTriangle;
+
+        // Reduced replay of the last 104319 cast: the final pose of a
+        // diagonal upward drive reaching the height of a walkable shelf.
+        let start = [31.10546875, 12.328125, 15.21875];
+        let target = [30.985521803373274, 12.500020027160645, 15.357037517438323];
+        for (surface, buttons, initial_y, should_settle) in [
+            (0, 0, 0.0, true),
+            (0, 0, 4.0, true),
+            (0, 0, -4.0, true),
+            (1, 0, 0.0, false),
+            (0, JUMP, 0.0, false),
+        ] {
+            let rays = TriangleIndex::new([SceneTriangle {
+                vertices: [[27.0, 12.5, 14.0], [31.02, 12.5, 20.0], [31.02, 12.5, 14.0]],
+                mask: 0x18,
+                surface,
+            }])
+            .unwrap();
+            let mut mover = Mover::new(
+                MoverSettings::default(),
+                Arc::new(ContactWorld::new(vec![]).unwrap()),
+                start,
+                0,
+                0x18,
+            )
+            .unwrap();
+            mover.pose.velocity[1] = initial_y;
+            let key = MoveToKey {
+                instance: 8,
+                raw: 5,
+                activation: 1,
+                start_ms: 0,
+            };
+            mover.set_owner_move(Some((key, target, 20.0)));
+            mover
+                .step(
+                    &rays,
+                    Command {
+                        frame: 1,
+                        buttons,
+                        ..Command::default()
+                    },
+                    0.016,
+                    |_, _| {},
+                )
+                .unwrap();
+            assert_eq!(
+                mover.owner_move_result(1),
+                Some((key, MoveOutcome::Arrived))
+            );
+            let terminal = mover.pose();
+            mover.set_owner_move(None);
+            mover
+                .step(
+                    &rays,
+                    Command {
+                        frame: 2,
+                        ..Command::default()
+                    },
+                    0.016,
+                    |_, _| {},
+                )
+                .unwrap();
+            if should_settle {
+                assert_eq!(
+                    terminal.velocity, [0.0; 3],
+                    "the arrival sweep consists entirely of drive motion"
+                );
+                assert_eq!(
+                    mover.pose().position,
+                    terminal.position,
+                    "the first free pose must stay on the shelf"
+                );
+            } else {
+                assert!(
+                    terminal.velocity[1] > 10.0,
+                    "unsupported or jump poses retain their drive carry"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a prepared 104319 Practice Range movement cache"]
+    fn practice_range_owner_move_replays_last_promoted_arrival() {
+        let root = PathBuf::from(std::env::var_os("ORPHEUS_RUNTIME_DIR").unwrap());
+        let cache =
+            read_movement_cache(File::open(root.join("collision/0688.col")).unwrap()).unwrap();
+        let ids = BTreeSet::new();
+        let scene = CollisionScene::movement_probe(&cache, &ids).unwrap();
+        let world = Arc::new(ContactWorld::from_movement_cache(cache, &ids).unwrap());
+        let target = [30.985521803373274, 12.500020027160645, 15.357037517438323];
+        let key = MoveToKey {
+            instance: 8,
+            raw: 5,
+            activation: 1,
+            start_ms: 0,
+        };
+        let mut mover = Mover::new(
+            MoverSettings::default(),
+            world,
+            [38.00390625, 2.4716796875, 7.30859375],
+            -7501,
+            0x18,
+        )
+        .unwrap();
+        mover.pose.velocity = [0.0, -4.0634765625, 0.0];
+        mover.set_owner_move(Some((key, target, 20.0)));
+        let mut arrival = None;
+        for frame in 1..=90 {
+            mover
+                .step(
+                    scene.triangles(),
+                    Command {
+                        frame,
+                        yaw: -7501,
+                        pitch: -7047,
+                        ..Command::default()
+                    },
+                    0.016,
+                    |_, _| {},
+                )
+                .unwrap();
+            if let Some((_, outcome)) = mover.owner_move_result(frame) {
+                assert_eq!(
+                    outcome,
+                    MoveOutcome::Arrived,
+                    "frame {frame}, pose {:?}",
+                    mover.pose()
+                );
+                arrival = Some(frame);
+                break;
+            }
+        }
+        let frame = arrival.expect("drive must reach the live target");
+        let at = mover.pose();
+        mover.set_owner_move(None);
+        for frame in frame + 1..=frame + 60 {
+            mover
+                .step(
+                    scene.triangles(),
+                    Command {
+                        frame,
+                        yaw: -7501,
+                        pitch: -7047,
+                        ..Command::default()
+                    },
+                    0.016,
+                    |_, _| {},
+                )
+                .unwrap();
+        }
+        let settled = mover.pose();
+        println!(
+            "terminal frame={frame} feet={:?} velocity={:?}; settled feet={:?} velocity={:?}",
+            at.position, at.velocity, settled.position, settled.velocity
+        );
+        assert!(
+            distance(at.velocity) <= SCRIPT_STEP,
+            "drive carry at arrival: {:?}",
+            at.velocity
+        );
+        assert!(
+            distance(std::array::from_fn(|i| settled.position[i] - at.position[i])) <= SCRIPT_STEP
+        );
+        assert_eq!(settled.velocity, [0.0; 3]);
+        assert_eq!(mover.posture.ground(), Ground::Standing);
     }
 
     #[test]
@@ -1024,7 +2273,7 @@ mod tests {
     }
 
     #[test]
-    fn relocation_shares_deadline_and_marks_only_a_clear_destination() {
+    fn scripted_relocation_and_teleport_require_a_clear_destination() {
         let fixture = swept_fixture();
         let input = &fixture["input"];
         let category = u16::try_from(input["category"].as_u64().unwrap()).unwrap();
@@ -1034,29 +2283,144 @@ mod tests {
             stand_radius: input["stand_radius"].as_f64().unwrap(),
             ..MoverSettings::default()
         };
-        let mut mover = Mover::new(
-            settings,
-            swept_wall_world(input, category),
-            [0.0; 3],
-            0,
-            category,
-        )
-        .unwrap();
         let destination = serde_json::from_value(input["wall_displacement"].clone()).unwrap();
         let blocker = crate::mover_ground::standing_capsule(&settings, destination);
-        let motion = ScriptedMotion::Relocate(Relocation::new(destination).unwrap());
+        let relocation = Relocation::new(destination).unwrap();
         let rays = TriangleIndex::new([]).unwrap();
-        assert!(mover.queue_scripted_motion(2, motion));
-        assert!(!mover.queue_swept_displacement(2, SweptDisplacement::new(destination).unwrap()));
-        for frame in 1..=4 {
-            if frame == 3 {
-                assert!(mover.queue_scripted_motion(frame, motion));
+        for motion in [
+            ScriptedMotion::Relocate(relocation),
+            ScriptedMotion::Teleport(relocation),
+        ] {
+            let mut mover = Mover::new(
+                settings,
+                swept_wall_world(input, category),
+                [0.0; 3],
+                0,
+                category,
+            )
+            .unwrap();
+            assert!(mover.queue_scripted_motion(2, motion));
+            assert!(
+                !mover.queue_swept_displacement(2, SweptDisplacement::new(destination).unwrap())
+            );
+            for frame in 1..=4 {
+                if frame == 3 {
+                    assert!(mover.queue_scripted_motion(frame, motion));
+                }
+                let blockers = if frame < 3 {
+                    std::slice::from_ref(&blocker)
+                } else {
+                    &[]
+                };
+                mover
+                    .step_against(
+                        &rays,
+                        Command {
+                            frame,
+                            ..Command::default()
+                        },
+                        0.016,
+                        blockers,
+                        |_, _| {},
+                    )
+                    .unwrap();
+                assert_eq!(mover.has_pending_script_motion(), frame == 1);
+                assert_eq!(mover.scripted_motion_at(frame), frame == 3);
+                assert_eq!(
+                    mover.pose.position,
+                    if frame < 3 { [0.0; 3] } else { destination }
+                );
             }
-            let blockers = if frame < 3 {
-                std::slice::from_ref(&blocker)
-            } else {
-                &[]
+        }
+    }
+
+    #[test]
+    fn elevated_hostile_capsule_does_not_push_the_owner_into_a_neighbor() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/hostile-capsule-glance-v1.json"
+        ))
+        .unwrap();
+        let input = &fixture["vertical_clearance"];
+        let feet = |key: &str| serde_json::from_value::<[f64; 3]>(input[key].clone()).unwrap();
+        let settings = MoverSettings {
+            gravity_scale: 0.0,
+            stand_radius: 0.5,
+            stand_height: 2.0,
+            stand_pogo: 0.5,
+            ..MoverSettings::default()
+        };
+        let geometry = Arc::new(ContactWorld::new(Vec::new()).unwrap());
+        let rays = TriangleIndex::new([]).unwrap();
+        let elevated = crate::mover_ground::standing_capsule(&settings, feet("elevated"));
+        let neighbor = crate::mover_ground::standing_capsule(&settings, feet("neighbor"));
+        for blockers in [[elevated, neighbor], [neighbor, elevated]] {
+            let mut owner = Mover::new(settings, Arc::clone(&geometry), [0.0; 3], 0, 0x18).unwrap();
+            assert!(elevated.bounds().low[1] > owner.contact_capsule().bounds().high[1]);
+            let command = Command {
+                frame: 1,
+                ..Command::default()
             };
+            owner
+                .step_against(&rays, command, 0.016, &blockers, |_, _| {})
+                .unwrap();
+            assert_eq!(owner.pose().position, [0.0; 3]);
+            assert!(!owner.needs_owner_correction_at(command.frame));
+        }
+
+        let support = crate::mover_ground::standing_capsule(&settings, [0.0; 3]);
+        let crown = f64::from(support.bounds().high[1]);
+        let mut owner = Mover::new(settings, geometry, [0.0, crown, 0.0], 0, 0x18).unwrap();
+        owner
+            .step_against(
+                &rays,
+                Command {
+                    frame: 1,
+                    ..Command::default()
+                },
+                0.016,
+                &[support],
+                |_, _| {},
+            )
+            .unwrap();
+        assert_eq!(owner.pose().position, [0.0, crown, 0.0]);
+        assert!(owner.needs_owner_correction_at(1));
+    }
+
+    #[test]
+    fn repeated_hostile_contact_holds_the_boundary_and_allows_a_glance() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/hostile-capsule-glance-v1.json"
+        ))
+        .unwrap();
+        let input = &fixture["held_contact"];
+        let dt = input["step_seconds"].as_f64().unwrap();
+        let tolerance = input["tolerance"].as_f64().unwrap();
+        let actor_feet: [f64; 3] = serde_json::from_value(input["actor_feet"].clone()).unwrap();
+        let speed = input["normal_speed"].as_f64().unwrap();
+        let tangent = input["tangent_speed"].as_f64().unwrap();
+        let head_on = u32::try_from(input["head_on_frames"].as_u64().unwrap()).unwrap();
+        let glance = u32::try_from(input["glance_frames"].as_u64().unwrap()).unwrap();
+        let settings = MoverSettings {
+            gravity_scale: 0.0,
+            decel_air_base: 0.0,
+            decel_air_per_speed: 0.0,
+            ..MoverSettings::default()
+        };
+        let actor = crate::mover_ground::standing_capsule(&settings, actor_feet);
+        let rays = TriangleIndex::new([]).unwrap();
+        let mut mover = Mover::new(
+            settings,
+            Arc::new(ContactWorld::new(Vec::new()).unwrap()),
+            [0.0; 3],
+            0,
+            0x18,
+        )
+        .unwrap();
+        let combined_radius = f64::from(mover.contact_capsule().radius + actor.radius);
+        let mut previous = 0.0;
+        for frame in 1..=head_on + glance {
+            let vn = if frame <= head_on { 0.0 } else { tangent };
+            mover.queue_velocity_change(frame, VelocityChange::SetVelocity([vn, 0.0, speed]));
             mover
                 .step_against(
                     &rays,
@@ -1064,17 +2428,76 @@ mod tests {
                         frame,
                         ..Command::default()
                     },
-                    0.016,
-                    blockers,
+                    dt,
+                    &[actor],
                     |_, _| {},
                 )
                 .unwrap();
-            assert_eq!(mover.has_pending_script_motion(), frame == 1);
-            assert_eq!(mover.scripted_motion_at(frame), frame == 3);
-            assert_eq!(
-                mover.pose.position,
-                if frame < 3 { [0.0; 3] } else { destination }
+            let [x, _, z] = mover.pose().position;
+            let distance = (x - actor_feet[0]).hypot(z - actor_feet[2]);
+            assert!(
+                distance >= combined_radius - tolerance,
+                "frame {frame} separation {distance}"
             );
+            if frame <= head_on {
+                assert!(
+                    z >= previous - tolerance,
+                    "frame {frame} moved back {previous} to {z}"
+                );
+            }
+            if frame == head_on {
+                assert!(
+                    distance <= combined_radius + 0.02,
+                    "stopped short: {distance}"
+                );
+            }
+            previous = z;
+        }
+        assert!(mover.pose().position[0] > 0.1);
+    }
+
+    #[test]
+    fn elevated_actor_with_clearance_does_not_push_the_owner_sideways() {
+        let rays = TriangleIndex::new([]).unwrap();
+        let settings = MoverSettings {
+            gravity_scale: 0.0,
+            ..MoverSettings::default()
+        };
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/movement-contact-participation-v1.json"
+        ))
+        .unwrap();
+        let case = &fixture["input"]["elevated_enemy_capsules"];
+        let feet: [f64; 3] = serde_json::from_value(case["owner_feet"].clone()).unwrap();
+        let origins: Vec<[f32; 3]> =
+            serde_json::from_value(case["blocker_origins"].clone()).unwrap();
+        let world = Arc::new(ContactWorld::new(Vec::new()).unwrap());
+        for position in origins {
+            let mut owner = Mover::new(settings, Arc::clone(&world), feet, 0, 0x18).unwrap();
+            let pose = owner.contact_capsule();
+            let blocker = CapsulePose { position, ..pose };
+            assert!(
+                crate::contact_round::capsule_capsule(
+                    pose.world_capsule(),
+                    blocker.world_capsule()
+                )
+                .points()
+                .is_empty()
+            );
+            owner
+                .step_against(
+                    &rays,
+                    Command {
+                        frame: 1,
+                        ..Default::default()
+                    },
+                    0.016,
+                    &[blocker],
+                    |_, _| {},
+                )
+                .unwrap();
+            assert_eq!(owner.pose().position[0], feet[0], "blocker {position:?}");
+            assert!(!owner.needs_owner_correction_at(1));
         }
     }
 
@@ -1421,6 +2844,137 @@ mod tests {
     }
 
     #[test]
+    fn scripted_drive_endings_follow_the_reference_threshold_rule() {
+        // Reviewer (1) + (3) on the mover alone. The production loop feeds
+        // the drive from the live state each pose (`stage_scripted_motion`)
+        // and drops it once a terminal was consumed; the mover itself keeps
+        // no self-clearing state. Rules mirrored from `_move_to`
+        // (mover.py:215, 942-946, 1502-1536): a pose that keeps closing the
+        // line — a graze along a face included — keeps the drive, only a
+        // pose that closes less than half a quantisation ends it (Blocked,
+        // routed and plug-tested in `move_to.rs`), arrival within the
+        // quantisation ends it (Arrived), and a drive too slow to cover one
+        // quantisation this pose is dropped without an ending, velocity
+        // zeroed. The reviewer's "stalled near an obstruction without
+        // terminal" hypothesis is REFUTED for the graze: the old
+        // `1 mm / 10 %` shortfall rule called the FIRST grazing pose
+        // Blocked (measured before this rule change: every pull against
+        // sloped geometry aborted at once), and the climb below now ends in
+        // a single Arrived after sliding the whole face. A head-on press
+        // against a single flat quad behaves fixture-dependently in this
+        // port (skin creep / one-sided winding); that regime is closed on
+        // the authored graph side (gate Wait / scope exit / kill) and its
+        // solver-level forensics is a separate concern from the drive rule.
+        use crate::{
+            collision_cache::{Mesh, Triangle},
+            contact_mesh::ContactMesh,
+            contact_world::{StaticGeometry, StaticShape},
+        };
+        let step = MoveToKey {
+            instance: 1,
+            raw: 0,
+            activation: 1,
+            start_ms: 0,
+        };
+        // A 30-degree slope under the feet rising toward -y: a drive into
+        // it grazes upward and reaches the destination above the edge.
+        let wall = Mesh {
+            vertices: vec![
+                [-20.0, -10.0, 7.77],
+                [-20.0, 10.0, -3.77],
+                [20.0, -10.0, 7.77],
+                [20.0, 10.0, -3.77],
+            ],
+            triangles: vec![
+                Triangle {
+                    corners: [0, 1, 2],
+                    wings: [-1, 3, -1],
+                    mask: 0x18,
+                    surface: 0,
+                },
+                Triangle {
+                    corners: [3, 2, 1],
+                    wings: [-1, 0, -1],
+                    mask: 0x18,
+                    surface: 0,
+                },
+            ],
+        };
+        let mesh = ContactMesh::new(wall, [1.0; 3], u16::MAX).unwrap();
+        let shape = StaticShape::new(StaticGeometry::Mesh(Arc::new(mesh)), None).unwrap();
+        let world = Arc::new(ContactWorld::new(vec![shape]).unwrap());
+        let rays = TriangleIndex::new([]).unwrap();
+        let neutral = || Command {
+            frame: 9,
+            ..Command::default()
+        };
+        let mut mover = Mover::new(
+            MoverSettings::default(),
+            Arc::clone(&world),
+            [0.0, -9.4, 7.4],
+            0,
+            0x18,
+        )
+        .unwrap();
+        let destination = [0.0, -6.0, 12.0];
+        mover.set_owner_move(Some((step, destination, 8.0)));
+        let mut endings = Vec::new();
+        for _ in 0..400 {
+            mover.step(&rays, neutral(), 0.025, |_, _| {}).unwrap();
+            // Reviewer (1) follow-up: each moved drive pose marks the frame
+            // as scripted motion for the owner's correction window.
+            assert!(mover.scripted_motion_at(9));
+            if let Some((_, outcome)) = mover.owner_move_result(9) {
+                endings.push(outcome);
+                // The live state ends; staging re-derives None from now on.
+                mover.set_owner_move(None);
+                break;
+            }
+        }
+        assert_eq!(
+            endings,
+            vec![MoveOutcome::Arrived],
+            "grazing keeps driving to the destination, pose {:?}",
+            mover.pose.position
+        );
+        assert!(
+            mover.pose.position[2] > 11.0,
+            "the graze climbed over the face, pose {:?}",
+            mover.pose.position
+        );
+        // Degenerate pose: a drive too slow to cover a quantisation step
+        // drops without an ending; the driven velocity reads zero (there is
+        // no fractional world-target progress kept between poses).
+        let mut slow = Mover::new(
+            MoverSettings::default(),
+            Arc::clone(&world),
+            [0.0, -9.4, 7.4],
+            0,
+            0x18,
+        )
+        .unwrap();
+        slow.set_owner_move(Some((step, destination, 0.0001)));
+        slow.step(&rays, neutral(), 0.025, |_, _| {}).unwrap();
+        assert_eq!(
+            slow.owner_move_result(9),
+            None,
+            "no ending on a dropped drive"
+        );
+        assert_eq!(
+            slow.pose.velocity,
+            [0.0, 0.0, 0.0],
+            "the drop zeroes the driven velocity"
+        );
+        // The dropped drive is ordinary motion, not scripted motion: the
+        // owner's correction window must not open on this frame (the
+        // pre-fix `owner_move.is_some()` marked it anyway).
+        assert!(
+            !slow.scripted_motion_at(9),
+            "a dt-discarded drive must not mark a scripted-motion frame"
+        );
+    }
+
+    #[test]
     fn ground_probe_and_contact_normals_are_recorded_read_only() {
         use crate::{
             collision_cache::{Mesh, Triangle},
@@ -1586,5 +3140,197 @@ mod tests {
             combined.update(digest.finalize());
         }
         assert_eq!(format!("{:x}", combined.finalize()), expected);
+    }
+
+    #[test]
+    fn blocked_profile_change_keeps_the_active_capsule_and_can_retry() {
+        use crate::{
+            contact_round::{RoundShape, Sphere},
+            contact_world::{StaticGeometry, StaticShape},
+        };
+
+        let obstacle = StaticShape::new(
+            StaticGeometry::Round {
+                shape: RoundShape::Sphere(Sphere {
+                    center: [0.9, 1.4, 0.0],
+                    radius: 0.2,
+                }),
+                mask: 0x18,
+            },
+            None,
+        )
+        .unwrap();
+        let world = Arc::new(ContactWorld::new(vec![obstacle]).unwrap());
+        let base = MoverSettings::default();
+        let wider = MoverSettings {
+            stand_radius: 1.0,
+            ..base
+        };
+        let mut mover = Mover::new(base, world, [0.0; 3], 0, 0x18).unwrap();
+        let initial = mover.contact_capsule();
+        mover.set_mover_override(Some(wider));
+        assert_eq!(mover.contact_capsule(), initial);
+        assert_eq!(mover.mover_override, None);
+        mover.pose.position[0] = -3.0;
+        mover
+            .body
+            .teleport(mover.capsule_origin(mover.pose.position));
+        mover.set_mover_override(Some(wider));
+        assert_eq!(mover.contact_capsule().radius, 1.0);
+        assert_eq!(mover.mover_override, Some(wider));
+    }
+
+    #[test]
+    fn mover_override_resizes_capsule_and_lands_cleanly_under_piledriver_slam() {
+        use crate::{
+            collision_cache::{Mesh, Triangle},
+            collision_index::SceneTriangle,
+            contact_mesh::ContactMesh,
+            contact_world::{StaticGeometry, StaticShape},
+        };
+
+        let floor = TriangleIndex::new([
+            SceneTriangle {
+                vertices: [[-20.0, 0.0, -20.0], [-20.0, 0.0, 20.0], [20.0, 0.0, 20.0]],
+                mask: 0x18,
+                surface: 0,
+            },
+            SceneTriangle {
+                vertices: [[20.0, 0.0, 20.0], [20.0, 0.0, -20.0], [-20.0, 0.0, -20.0]],
+                mask: 0x18,
+                surface: 0,
+            },
+        ])
+        .unwrap();
+        let floor_mesh = Mesh {
+            vertices: vec![
+                [-20.0, 0.0, -20.0],
+                [-20.0, 0.0, 20.0],
+                [20.0, 0.0, -20.0],
+                [20.0, 0.0, 20.0],
+            ],
+            triangles: vec![
+                Triangle {
+                    corners: [0, 1, 2],
+                    wings: [-1, 3, -1],
+                    mask: 0x18,
+                    surface: 0,
+                },
+                Triangle {
+                    corners: [3, 2, 1],
+                    wings: [-1, 0, -1],
+                    mask: 0x18,
+                    surface: 0,
+                },
+            ],
+        };
+        let mesh = ContactMesh::new(floor_mesh, [1.0; 3], u16::MAX).unwrap();
+        let shape = StaticShape::new(StaticGeometry::Mesh(Arc::new(mesh)), None).unwrap();
+        let world = Arc::new(ContactWorld::new(vec![shape]).unwrap());
+        let crab = MoverSettings {
+            stand_height: 2.0,
+            stand_radius: 0.7,
+            stand_pogo: 0.5,
+            ..MoverSettings::default()
+        };
+        let ball = MoverSettings {
+            stand_height: 2.0,
+            stand_radius: 0.5,
+            stand_pogo: 1.0,
+            run_forward: 10.0,
+            run_backward: 10.0,
+            run_strafe: 10.0,
+            ..MoverSettings::default()
+        };
+        let mut mover = Mover::new(crab, world, [0.0, 6.0, 0.0], 0, 0x18).unwrap();
+        // Switch into Ball MoverProfile override while airborne (like Ctrl Piledriver).
+        mover.set_mover_override(Some(ball));
+        assert!(
+            (mover.contact_capsule().radius - 0.5).abs() < 1e-4,
+            "mover override must resize collision capsule to ball radius"
+        );
+        let slam = BTreeMap::from([
+            (
+                ModifierKey {
+                    instance: 1,
+                    state: 3,
+                    slot: 0,
+                },
+                Modifier {
+                    index: 34,
+                    operation: Operation::Set,
+                    value: -98.0,
+                    priority: 99.0,
+                },
+            ),
+            (
+                ModifierKey {
+                    instance: 1,
+                    state: 3,
+                    slot: 1,
+                },
+                Modifier {
+                    index: 33,
+                    operation: Operation::Set,
+                    value: 0.0,
+                    priority: 99.0,
+                },
+            ),
+        ]);
+        for frame in 2..=60u32 {
+            mover.track_modifiers(frame, &slam);
+            let cmd = Command {
+                frame,
+                ..Command::default()
+            };
+            mover
+                .step(&floor, cmd, 0.016, |_, _| {})
+                .expect("piledriver slam step");
+        }
+        assert_eq!(
+            mover.pose().flags & crate::mover_posture::IN_AIR,
+            0,
+            "ball override slam must clear IN_AIR cleanly on floor impact"
+        );
+        assert!(
+            mover.pose().position[1].abs() < 0.05,
+            "ball override feet must rest on floor y=0, got {}",
+            mover.pose().position[1]
+        );
+    }
+
+    #[test]
+    fn status_velocity_reset_precedes_same_frame_combat_impulse() {
+        let mut queue = Vec::new();
+        Mover::push_merged_velocity_change(
+            &mut queue,
+            10,
+            VelocityChange::Impulse([2.0, 11.0, 0.0]),
+        );
+        Mover::push_status_velocity_change(
+            &mut queue,
+            10,
+            VelocityChange::SetAxisSpeed {
+                axis: VelocityAxis::Vertical,
+                value: 0.0,
+            },
+        );
+        Mover::push_status_velocity_change(
+            &mut queue,
+            10,
+            VelocityChange::SetAxisSpeed {
+                axis: VelocityAxis::Horizontal,
+                value: 0.0,
+            },
+        );
+        let mut velocity = [-6.0, -4.0, 3.0];
+        for (_, change) in queue {
+            change.apply(&mut velocity);
+        }
+        assert_eq!(
+            velocity,
+            [2.0, 11.0, 0.0],
+            "same-frame status velocity resets must clear prior velocity before combat knockback"
+        );
     }
 }

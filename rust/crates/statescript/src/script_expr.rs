@@ -29,12 +29,18 @@ pub struct Variable {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EntityRelation {
+    /// The scene participant found through native component74, distinct from possession.
+    Participant,
     OwningController,
     CurrentPossessor,
     PossessedBody,
     AiControlEntity,
     ControllerBodyField,
     CreatorBody,
+    /// Native StateScript reference actor, independent of the active caller stack.
+    ScriptReferenceEntity,
+    /// Frozen original script source, independent of the current reference/caller.
+    ScriptOriginalSourceEntity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -184,7 +190,9 @@ pub enum HealthQuery {
 /// Relationship selected by the explicitly admitted scene filter.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FilterRelation {
+    Any,
     Hostile,
+    Friendly,
     FriendlyOther,
 }
 
@@ -200,6 +208,20 @@ pub enum FilterPredicate {
 pub struct SceneFilterPolicy {
     pub relation: FilterRelation,
     pub predicate: FilterPredicate,
+}
+
+/// Native 104319 BCAAE0 combines class and relationship clauses in parallel.
+/// Relationship bits are friendly (1), hostile (2), and the source itself (4).
+pub fn matches_native_filter_masks(
+    flags:u64, entity_masks:[u64;3], relationship_masks:[u64;3], hostile:bool, same:bool,
+) -> bool {
+    let relation=if hostile && !same {2} else {1} | if same {4} else {0};
+    let [any,all,exclude]=entity_masks;
+    let [relation_any,relation_all,relation_exclude]=relationship_masks;
+    let any_match=any==0x3fff_ffff || flags&any!=0 || relation&relation_any!=0;
+    let all_match=flags&all==all && relation&relation_all==relation_all;
+    let excluded=flags&exclude!=0 || relation&relation_exclude!=0;
+    any_match && all_match && !excluded
 }
 
 /// Priority assets documented by the 104319 reference evaluator.
@@ -256,6 +278,13 @@ pub enum OnFire {
     NoStats,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EquippedCosmetic {
+    Spray,
+    EmoteAlias,
+    EmoteBlendTree,
+}
+
 pub trait Context {
     /// Signed native index; -1 means known no team, None means unavailable.
     fn entity_team(&mut self, _entity: u32) -> Option<i8> {
@@ -310,6 +339,11 @@ pub trait Context {
         None
     }
 
+    /// View pitch in degrees for the GetViewPitch operand.
+    fn pitch(&mut self, _entity: u32) -> Option<f64> {
+        None
+    }
+
     /// A position read by an authored room operand.
     fn authored_position(&mut self, entity: u32) -> Option<[f64; 3]> {
         self.position(entity)
@@ -318,6 +352,29 @@ pub trait Context {
     /// A forward vector read by an authored room operand.
     fn authored_forward(&mut self, entity: u32) -> Option<[f64; 3]> {
         self.forward(entity)
+    }
+
+    /// Map a body-local point (or bone-local point for a nonzero .088 GUID) to world space.
+    fn body_bone_point(&mut self, entity: u32, bone: u64, local: [f64; 3]) -> Option<[f64; 3]> {
+        if bone != 0 || !valid_entity(entity) {
+            return None;
+        }
+        let origin = self
+            .authored_position(entity)
+            .or_else(|| self.known_position(entity))?;
+        body_space_point(origin, self.authored_forward(entity), local)
+    }
+
+    /// World-space affine frame of a configured model hardpoint. Column vectors
+    /// and translation use the same layout as the native model skeleton.
+    fn body_hardpoint_frame(&mut self, _entity: u32, _hardpoint: u64) -> Option<[f64; 16]> {
+        None
+    }
+
+    /// Position-only fallback admitted by the host when a known actor's model
+    /// frame cannot be queried. This does not supply hardpoint membership or axes.
+    fn body_hardpoint_fallback_position(&mut self, _entity: u32, _hardpoint: u64) -> Option<[f64; 3]> {
+        None
     }
 
     /// The host's eye anchor for this body, when available.
@@ -409,6 +466,10 @@ pub trait Context {
         None
     }
 
+    fn temporary_armour_current(&mut self, _identifier: u64) -> Option<f64> {
+        None
+    }
+
     fn total_health(&mut self, entity: u32) -> HealthQuery {
         self.body_health(entity, None, false)
             .map_or(HealthQuery::Unavailable, HealthQuery::Present)
@@ -422,6 +483,10 @@ pub trait Context {
         None
     }
 
+    fn hero_gameplay_entity(&mut self, _hero: u64) -> Option<u64> {
+        None
+    }
+
     fn entity_definition(&mut self, _entity: u32) -> Option<u64> {
         None
     }
@@ -430,10 +495,22 @@ pub trait Context {
         None
     }
 
+    /// Some(0) is an empty slot; None means the entity loadout is unavailable.
+    fn equipped_cosmetic(
+        &mut self,
+        _entity: u32,
+        _slot: usize,
+        _cosmetic: EquippedCosmetic,
+    ) -> Option<u64> {
+        None
+    }
+
     fn asset_texture(&mut self, _action: u64) -> Option<u64> {
         None
     }
 
+    /// Some(0) is known absence; None means this relationship is unavailable.
+    /// Participant absence preserves the native evaluator's caller-initial value.
     fn related_entity(&mut self, _relation: EntityRelation, _entity: u32) -> Option<u32> {
         None
     }
@@ -443,6 +520,10 @@ pub trait Context {
     }
 
     fn entity_component92(&mut self, _entity: u32) -> Option<bool> {
+        None
+    }
+
+    fn button_held(&mut self, _entity: u32, _button: u8) -> Option<bool> {
         None
     }
 
@@ -456,11 +537,22 @@ pub trait Context {
         None
     }
 
+    fn optional_ruleset(&mut self, id: u32) -> Option<Value> {
+        let value = self.ruleset(id);
+        (value != Value::Null).then_some(value)
+    }
+
     /// None leaves candidate flags unknown. A known absence can report zero.
     fn entity_filter_flags(&mut self, _entity: u32) -> Option<u64> {
         None
     }
     fn entities_hostile(&mut self, _source: u32, _target: u32, _option: bool) -> Option<bool> {
+        None
+    }
+
+    /// Native friendly relationship. This is distinct from hostile negation
+    /// because retail has a special category relationship for some entities.
+    fn entities_friendly(&mut self, _source: u32, _target: u32, _option: bool) -> Option<bool> {
         None
     }
 
@@ -474,6 +566,12 @@ pub trait Context {
 
     fn ruleset(&mut self, _id: u32) -> Value {
         Value::Null
+    }
+
+    /// A rule explicitly qualified by an entity. Only a host with its mode and
+    /// body identity can resolve this reference.
+    fn entity_ruleset(&mut self, _entity: u32, _id: u32) -> Option<Value> {
+        None
     }
 
     fn would_stack_to_top(
@@ -491,6 +589,14 @@ pub trait Context {
     /// None means the native is unavailable. Some(Null) is a computed result.
     fn native(&mut self, _config: &Json) -> Option<Value> {
         None
+    }
+
+    /// The reference component policy (runtime.py `component.strict`).
+    /// Strict keeps every unresolved native a loud error; the normal
+    /// policy answers what the reference's `default_native` does: a typed
+    /// null with a warn-once log (no report, no stop).
+    fn strict(&self) -> bool {
+        true
     }
 
     /// A known native evaluator returned without writing its destination.
@@ -527,6 +633,7 @@ pub enum EvalError {
     UnavailableEntityPosition(u32),
     UnavailableEntityDirection(u32),
     UnavailableBodyEyePosition(u32),
+    UnavailableBodyBone { entity: u32, bone: u64 },
     UnavailableBodyHardpoint { entity: u32, hardpoint: u64 },
     UnavailableBodyActivity,
     UnavailableSpatialCandidates,
@@ -572,6 +679,12 @@ impl fmt::Display for EvalError {
             Self::UnavailableBodyEyePosition(entity) => {
                 write!(f, "unavailable body eye position {entity:08X}")
             }
+            Self::UnavailableBodyBone { entity, bone } => {
+                write!(
+                    f,
+                    "unavailable bone transform {bone:016X} for body {entity:08X}"
+                )
+            }
             Self::UnavailableBodyHardpoint { entity, hardpoint } => {
                 write!(
                     f,
@@ -610,6 +723,20 @@ pub(crate) fn evaluate_with_initial(
     initial: Value,
 ) -> Result<Value, EvalError> {
     evaluate_with_budget_and_initial(config, context, MAX_EXPRESSION_STEPS, initial)
+}
+
+/// The candidate parameter is local to one filter invocation, including
+/// nested lookups of that candidate's entity variables.
+pub(crate) fn evaluate_target_condition(
+    config: &Json,
+    target: u32,
+    context: &mut impl Context,
+) -> Result<bool, EvalError> {
+    let mut evaluator = Evaluator::new(MAX_EXPRESSION_STEPS, context);
+    evaluator.scoped_parameters.push((8, Value::Entity(target)));
+    evaluator
+        .scalar_config(config, context, 0, Value::Bool(true))
+        .map(|value| truthy(&value))
 }
 
 fn evaluate_with_budget_and_initial(
@@ -745,7 +872,47 @@ pub fn valid_entity(id: u32) -> bool {
     id != 0 && (id & 0x1fff_ffff) != 0x1fff_ffff
 }
 
-fn first_scalar(mut value: &Value) -> Option<&Value> {
+/// Apply the horizontal orientation of a body at its feet to a model-space point.
+pub fn body_space_point(
+    origin: [f64; 3],
+    forward: Option<[f64; 3]>,
+    local: [f64; 3],
+) -> Option<[f64; 3]> {
+    let [x, y, z] = local;
+    let [mut wx, wy, mut wz] = origin;
+    if x != 0.0 || z != 0.0 {
+        let [dx, _, dz] = forward?;
+        let length = dx.hypot(dz);
+        if !length.is_finite() || length <= 1e-6 {
+            return None;
+        }
+        let (sin, cos) = (dx / length, dz / length);
+        wx += x * cos + z * sin;
+        wz += z * cos - x * sin;
+    }
+    let world = [wx, wy + y, wz];
+    world.iter().all(|v| v.is_finite()).then_some(world)
+}
+
+pub const IDENTITY_FRAME:[f64;16]=[1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.];
+
+/// Compose a reference model frame with the actor's existing body-space yaw
+/// transform. Basis vectors omit translation; only the final column is a point.
+pub fn body_space_frame(origin:[f64;3],forward:Option<[f64;3]>,local:[f64;16])->Option<[f64;16]> {
+    if !local.iter().all(|v|v.is_finite()) || [local[3],local[7],local[11],local[15]]!=[0.,0.,0.,1.] {
+        return None;
+    }
+    let mut world=[0.;16];
+    for base in [0,4,8,12] {
+        let point=body_space_point(if base==12 {origin}else{[0.;3]},forward,
+            [local[base],local[base+1],local[base+2]])?;
+        world[base..base+3].copy_from_slice(&point);
+    }
+    world[15]=1.;
+    Some(world)
+}
+
+pub(crate) fn first_scalar(mut value: &Value) -> Option<&Value> {
     while let Value::Array(items) = value {
         value = items.first()?;
     }
@@ -911,6 +1078,7 @@ fn index(object: Value, index: &Value) -> Value {
 
 mod evaluator;
 mod helpers;
+pub(crate) use helpers::{entity_masks, matches_entity_masks};
 
 use evaluator::Evaluator;
 pub(crate) use helpers::named_shield_identifier;

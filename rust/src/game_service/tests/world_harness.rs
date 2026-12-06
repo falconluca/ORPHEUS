@@ -4,7 +4,7 @@ use super::*;
 pub enum PreparedFixture {
     Stock,
     StockOwner,
-    StockNameplate,
+    StockNameplate { hit_effect: bool },
     StockProjectile,
     StockSelfProjectile(GroundShot),
     StockBiotic,
@@ -47,6 +47,8 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
     let lobby = Schemas::load(data.join("schemas_174.json")).unwrap();
     let assets = SceneAssets::load(runtime).unwrap();
     let mut scripted_bots = false;
+    let mut initial_entities = HashSet::new();
+    let mut room_visuals = HashSet::new();
     let mode_variables: crate::script_wire::Variables = assets
         .graphs()
         .mode_variables(PRACTICE_RANGE_MODE)
@@ -54,9 +56,21 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         .flatten()
         .map(|(&id, &value)| (id, value.into()))
         .collect();
-    let expected_mode = crate::match_scene::mode_ui(assets.graphs(), &mode_variables).unwrap();
-    let target = BOT_ENTITY + 1;
+    let expected_mode = crate::match_scene::mode_presentation_for_mode(
+        assets.graphs(),
+        PRACTICE_RANGE_MODE,
+        None,
+        &mode_variables,
+        None,
+    )
+    .unwrap();
+    let hit_effect = matches!(
+        fixture,
+        PreparedFixture::StockNameplate { hit_effect: true }
+    );
+    let target = BOT_ENTITY + if hit_effect { 5 } else { 1 };
     let mut nameplate_target_health = None;
+    let mut allied_nameplates = HashSet::new();
     let collection = Collection::new(
         &RetailTemplates::load(data.join("retail_templates.json")).unwrap(),
         Arc::new(ItemDb::load(&data).unwrap()),
@@ -104,12 +118,34 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         (&assets, &collection),
         |map| {
             let mut scene = assets.prepare(map)?;
+            let viewer = PlayerAppearance {
+                entity: CONTROLLER,
+                slot: 0,
+                team: 0,
+                card: &PlayerCard::default(),
+            };
+            initial_entities.extend(
+                scene
+                    .initial_world(&viewer)?
+                    .into_iter()
+                    .map(|update| update.entity),
+            );
+            if let Some((rows, _)) = scene.simulation().spawn_room_visuals() {
+                room_visuals.extend(
+                    rows.iter()
+                        .filter(|v| !v.hidden[0])
+                        .map(|v| crate::room_primitives::MAP_ENTITY_BIT | v.placeable),
+                );
+            }
+            if hit_effect {
+                scene.bot_simulation().0.enable_authored_hit_feedback(1.0);
+            }
             scripted_bots = scene.scripted_bots() != 0;
             if matches!(
                 fixture,
-                PreparedFixture::StockOwner | PreparedFixture::StockNameplate
+                PreparedFixture::StockOwner | PreparedFixture::StockNameplate { .. }
             ) {
-                if matches!(fixture, PreparedFixture::StockNameplate) {
+                if matches!(fixture, PreparedFixture::StockNameplate { .. }) {
                     assert!(scripted_bots);
                     assert_eq!(
                         mode_variables.get(&9539),
@@ -120,6 +156,15 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
                 }
                 let [x, y, z] = scene.map().spawn_point(0, 0).unwrap().0;
                 let (bots, _) = scene.bot_simulation();
+                if matches!(fixture, PreparedFixture::StockNameplate { .. }) {
+                    allied_nameplates.extend(
+                        bots.bodies()
+                            .unwrap()
+                            .filter(|bot| bot.spawn.team == 0)
+                            .map(|bot| bot.entity),
+                    );
+                    assert!(!allied_nameplates.is_empty());
+                }
                 let bot = bots.body_mut(target).unwrap();
                 bot.position = [x - 4.0, y, z];
                 nameplate_target_health = Some(bot.spawn.health);
@@ -152,7 +197,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
                 fixture,
                 PreparedFixture::Stock
                     | PreparedFixture::StockOwner
-                    | PreparedFixture::StockNameplate
+                    | PreparedFixture::StockNameplate { .. }
                     | PreparedFixture::StockProjectile
                     | PreparedFixture::StockSelfProjectile(_)
                     | PreparedFixture::StockBiotic
@@ -208,9 +253,10 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         && !matches!(
             fixture,
             PreparedFixture::Stock
-                | PreparedFixture::StockNameplate
+                | PreparedFixture::StockNameplate { .. }
                 | PreparedFixture::StockProjectile
                 | PreparedFixture::StockSelfProjectile(_)
+                | PreparedFixture::StockBiotic
         )
     {
         assert_eq!(result.err().unwrap().kind(), io::ErrorKind::Unsupported);
@@ -289,6 +335,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         .map(|slot| crate::game_bots::BOT_CONTROLLER_BASE | (slot << 8))
         .collect();
     let mut creates = HashSet::new();
+    initial_entities.extend(expected_bot_controllers.iter().copied());
     let mut acknowledged_creates = HashSet::<u32>::new();
     let mut bot_possessions = HashMap::new();
     let mut retried_all_creates = false;
@@ -298,13 +345,16 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
     let mut moving_bot = false;
     let mut npc_full_parents = HashMap::new();
     let mut acknowledged_npc_baselines = HashSet::new();
-    let mut target_nameplate = !matches!(fixture, PreparedFixture::StockNameplate);
+    let mut target_nameplate = !matches!(fixture, PreparedFixture::StockNameplate { .. });
     loop {
         let frame = client.receive();
         assert!(client.window.accept(frame.seq));
         for record in world_records(&schemas, &frame) {
             if record.is_create() {
-                assert!(!retried_all_creates);
+                assert!(
+                    room_visuals.contains(&record.entity)
+                        || (!retried_all_creates && initial_entities.contains(&record.entity))
+                );
                 assert!(creates.insert(record.entity));
             }
             if let Some(body) = record.possessed_body {
@@ -346,6 +396,8 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
                     assert_eq!(bits.bits(3).unwrap(), 2);
                     assert!(bits.w_var().unwrap() >= crate::game_clock::FIRST_TICK);
                     controller = true;
+                } else if room_visuals.contains(&record.entity) {
+                    assert_eq!((script.first, script.span), (0, 1));
                 } else {
                     assert!(
                         scripted_bots && (BOT_ENTITY..BOT_ENTITY + 15).contains(&record.entity)
@@ -375,11 +427,14 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
                         assert_eq!(npc_full_parents[&record.entity].get(&parent), Some(&0x0c18));
                         assert_eq!(state, 3);
                         target_nameplate |= record.entity == target;
+                        allied_nameplates.remove(&record.entity);
                     }
                 }
             }
         }
-        if !retried_all_creates && creates.len() == 36 && lost.iter().all(|id| creates.contains(id))
+        if !retried_all_creates
+            && initial_entities.is_subset(&creates)
+            && lost.iter().all(|id| creates.contains(id))
         {
             for &id in &expected_bot_controllers {
                 assert!(creates.contains(&id), "missing bot controller {id:08x}");
@@ -398,6 +453,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
             && controller
             && moving_bot
             && target_nameplate
+            && allied_nameplates.is_empty()
             && bot_possessions.len() == 15
         {
             let possessed_bodies: HashSet<_> = bot_possessions.values().copied().collect();
@@ -407,7 +463,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         }
         assert!(
             Instant::now() < deadline,
-            "waiting for world and script baselines"
+            "waiting for world and script baselines; allied nameplates pending: {allied_nameplates:?}"
         );
     }
     match fixture {
@@ -418,7 +474,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
             let frame = exercise_owner_vm(&mut client, &schemas, false);
             exercise_stock_rifle(&mut client, &schemas, frame + 1, BOT_ENTITY + 1);
         }
-        PreparedFixture::StockNameplate => {
+        PreparedFixture::StockNameplate { .. } => {
             let frame = pick_soldier_for_weapon(&mut client, &schemas);
             exercise_stock_nameplate_hit(
                 &mut client,
@@ -426,6 +482,7 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
                 frame,
                 target,
                 nameplate_target_health.unwrap(),
+                hit_effect.then_some(&server),
             );
         }
         PreparedFixture::Combat => {
@@ -433,8 +490,8 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
         }
         PreparedFixture::Projectile => exercise_projectile(&mut client, &schemas, None),
         PreparedFixture::StockProjectile => {
-            let frame = exercise_owner_vm(&mut client, &schemas, false);
-            let launch = wait_for_stock_weapon(&mut client, &schemas, frame + 1);
+            let frame = pick_soldier_for_weapon(&mut client, &schemas);
+            let launch = wait_for_stock_weapon(&mut client, &schemas, frame);
             exercise_projectile(&mut client, &schemas, Some(launch));
         }
         PreparedFixture::StockSelfProjectile(shot) => {
@@ -443,9 +500,8 @@ pub fn exercise_prepared_world(fixture: PreparedFixture) {
             exercise_stock_self_splash(&mut client, &schemas, &server, launch, shot);
         }
         PreparedFixture::StockBiotic => {
-            assert!(!scripted_bots);
-            let frame = exercise_owner_vm(&mut client, &schemas, false);
-            let launch = wait_for_stock_weapon(&mut client, &schemas, frame + 1);
+            let frame = pick_soldier_for_weapon(&mut client, &schemas);
+            let launch = wait_for_stock_weapon(&mut client, &schemas, frame);
             exercise_stock_biotic(&mut client, &schemas, launch);
         }
         PreparedFixture::Stock => {
@@ -674,16 +730,20 @@ pub fn exercise_projectile(client: &mut Client, schemas: &Schemas, stock_frame: 
     let mut creates = HashSet::new();
     let mut releases = HashSet::new();
     let mut lost_original = false;
+    let mut next_input = frame + 1;
+    let is_confirmation = |record: &WorldRecord| {
+        record.definition == Some(definition as u32)
+            && record.create_position == Some([0.0, -1000.0, 0.0])
+    };
     while !original.is_some_and(|id| releases.contains(&id))
-        || health.len() < 2
-        || impacts.len() < 3
+        || ![BOT_ENTITY + 1, BOT_ENTITY + 2].iter().all(|id| health.contains_key(id))
+        || impacts.iter().map(|(_, value)| *value).sum::<u64>() < 200
     {
         let packet = client.receive();
         let tick = BitReader::new(&packet.payload).var_a().unwrap();
         let records = world_records(schemas, &packet);
         let first_create = records.iter().find(|record| {
-            original.is_none_or(|id| record.entity == id)
-                && record.definition == Some(definition as u32)
+            original.is_none_or(|id| record.entity == id) && is_confirmation(record)
         });
         if let (false, Some(create)) = (lost_original, first_create) {
             assert!(records.iter().all(|record| {
@@ -691,6 +751,9 @@ pub fn exercise_projectile(client: &mut Client, schemas: &Schemas, stock_frame: 
             }));
             original = Some(create.entity);
             lost_original = true;
+            next_input = next_input.max(tick + 1);
+            client.send(ACK, command_batch(next_input, 1, -16384, 0, false));
+            next_input += 1;
             continue; // a later ACK will expose the lost confirmation datagram
         }
         for item in messages(schemas, &packet) {
@@ -702,10 +765,11 @@ pub fn exercise_projectile(client: &mut Client, schemas: &Schemas, stock_frame: 
                 continue;
             }
             let fields = &item.message.fields;
-            let Value::Unsigned(impact_frame) = fields[&0x84] else {
-                panic!("impact frame")
-            };
-            assert!(impact_frame > u64::from(frame));
+            assert_eq!(fields[&0x84], Value::Unsigned(u64::from(frame)));
+            assert!(
+                tick > frame,
+                "Helix contact packet {tick} must follow firing command {frame}"
+            );
             let Value::Struct(impact) = &fields[&0x78] else {
                 panic!("hit body")
             };
@@ -713,39 +777,48 @@ pub fn exercise_projectile(client: &mut Client, schemas: &Schemas, stock_frame: 
                 panic!("hit target")
             };
             assert_eq!(impact[&8], Value::Unsigned(0));
-            impacts.push((target[&0].clone(), impact[&4].clone()));
+            let (Value::Unsigned(target), Value::Unsigned(amount)) = (&target[&0], &impact[&4]) else {
+                panic!("invalid Helix damage feedback");
+            };
+            impacts.push((*target, *amount));
         }
         for record in records {
-            if let Some(current) = record.base_health {
+            if let Some(current) = record.base_health.filter(|_| [BOT_ENTITY + 1, BOT_ENTITY + 2].contains(&record.entity)) {
                 health.insert(record.entity, current);
             }
-            if record.definition == Some(definition as u32) {
+            if is_confirmation(&record) {
                 creates.insert(record.entity);
             }
-            if let Some(release_frame) = record.projectile_release {
-                assert!(creates.contains(&record.entity));
+            if let Some(release_frame) = record
+                .projectile_release
+                .filter(|_| original == Some(record.entity) || creates.contains(&record.entity))
+            {
+                assert!(
+                    creates.contains(&record.entity),
+                    "Helix {:08x} retired before its retransmitted creation",
+                    record.entity
+                );
                 assert_eq!(record.operation, Some(3));
                 assert!(release_frame > tick);
                 releases.insert(record.entity);
             }
         }
         assert!(client.window.accept(packet.seq));
-        client.send(ACK, Vec::new());
+        next_input = next_input.max(tick + 1);
+        client.send(ACK, command_batch(next_input, 1, -16384, 0, false));
+        next_input += 1;
         assert!(
             Instant::now() < deadline,
             "waiting for Helix: shot {frame}, entity {original:?}, impacts {impacts:?}, health {health:?}, creates {creates:?}, releases {releases:?}"
         );
     }
     assert!(lost_original);
-    let impact = |entity, damage| (Value::Unsigned(u64::from(entity)), Value::Unsigned(damage));
-    assert_eq!(
-        impacts,
-        [
-            impact(BOT_ENTITY + 1, 40),
-            impact(BOT_ENTITY + 1, 80),
-            impact(BOT_ENTITY + 2, 80)
-        ]
-    );
+    // The stock client feedback can combine direct and splash damage to one target.
+    let mut damage = HashMap::<u64, u64>::new();
+    for (entity, amount) in impacts {
+        *damage.entry(entity).or_default() += amount;
+    }
+    assert_eq!(damage, HashMap::from([(u64::from(BOT_ENTITY + 1), 120), (u64::from(BOT_ENTITY + 2), 80)]));
     assert_eq!(
         health,
         HashMap::from([(BOT_ENTITY + 1, 80.0), (BOT_ENTITY + 2, 120.0)])
@@ -941,7 +1014,10 @@ pub fn wait_for_stock_weapon(client: &mut Client, schemas: &Schemas, frame: u32)
         let packet = client.receive();
         assert!(client.window.accept(packet.seq));
         client.send(ACK, Vec::new());
-        if input_ack(schemas, &packet) >= frame + 23 {
+        // The client sends the neutral commands as one batch. Input receipt can
+        // run ahead of the room clock that timestamps the projectile's impact.
+        let room_tick = BitReader::new(&packet.payload).var_a().unwrap();
+        if input_ack(schemas, &packet) >= frame + 23 && room_tick >= frame + 23 {
             break;
         }
         assert!(Instant::now() < deadline, "waiting for the rifle warmup");
@@ -995,8 +1071,10 @@ fn exercise_stock_nameplate_hit(
     first: u32,
     target: u32,
     initial_health: f64,
+    verify_active: Option<&GameService>,
 ) {
     let frame = wait_for_stock_weapon(client, schemas, first);
+    let body = player_entity(0) | 1;
     let fire = crate::commands::FIRE;
     client.send(ACK, command_batch(frame, 1, -16384, fire, false));
     client.send(ACK, command_batch(frame + 1, 1, -16384, 0, false));
@@ -1009,6 +1087,9 @@ fn exercise_stock_nameplate_hit(
         if lost.is_none() {
             if let Some(hit) = reliable.iter().find(|item| item.message.id == 25001) {
                 lost = Some((hit.sequence, hit.message.fields.clone()));
+                if verify_active.is_some() {
+                    client.send(ACK, command_batch(frame + 2, 8, -16384, 0, false));
+                }
                 continue;
             }
         }
@@ -1058,8 +1139,18 @@ fn exercise_stock_nameplate_hit(
         client.send(ACK, Vec::new());
         assert!(
             Instant::now() < deadline,
-            "waiting for nonlethal health update and retransmitted hit notice"
+            "missing combat delivery: damage={seen_damage:?}, health={seen_health:?}"
         );
+    }
+    if let Some(server) = verify_active {
+        let snapshot = server.debug_snapshot().unwrap();
+        let script = snapshot
+            .rooms
+            .iter()
+            .flat_map(|room| &room.scripts)
+            .find(|script| script.entity == body)
+            .expect("the owner VM must remain mounted after hitting a stationary bot");
+        assert_eq!(script.diagnostics, 0);
     }
     let actual_damage = initial_health - seen_health.unwrap();
     assert_eq!(actual_damage.round_ties_even() as u64, seen_damage.unwrap());
@@ -1196,13 +1287,21 @@ pub fn exercise_hero_selection(
             }
             assert!(client.window.accept(packet.seq));
             client.send(ACK, Vec::new());
-            assert!(Instant::now() < deadline, "waiting for the selected body");
+            assert!(
+                Instant::now() < deadline,
+                "waiting for the selected body {body:08x}"
+            );
         }
     };
     let describe = |records: &[WorldRecord]| {
         records
             .iter()
             .filter(|record| matches!(record.entity, OWNER | FIRST | SECOND))
+            .filter(|record| {
+                record.entity != OWNER
+                    || record.operation != Some(2)
+                    || record.possessed_body.is_some()
+            })
             .map(|record| {
                 (
                     record.entity,
@@ -1214,26 +1313,30 @@ pub fn exercise_hero_selection(
     };
     let controller =
         crate::game_controller::Controller::load(assets.graphs(), PRACTICE_RANGE_MODE).unwrap();
-    let verify_controller = |records: &[WorldRecord], hero, open| {
+    let verify_controller = |records: &[WorldRecord], hero, open, update_assembling| {
         let script = records
             .iter()
             .find(|record| record.entity == OWNER && record.script.is_some())
             .and_then(|record| record.script.as_ref())
             .expect("hero selection controller frame");
-        assert_eq!(script.first, 0);
+        assert!(
+            script.first > 0,
+            "selection restarted the controller graphs"
+        );
         let mut reader = script.bits();
         assert_eq!(reader.bits(3).unwrap(), 2);
         let cmfd = reader.w_var().unwrap();
         let expected = controller
-            .controller_frame(
+            .selection_delta(
                 cmfd,
                 ControllerFrame {
                     select_open: open,
-                    skins: open,
+                    skins: false,
                     hide_assemble: true,
                     hero: Some(hero),
                     ..ControllerFrame::default()
                 },
+                update_assembling,
             )
             .unwrap();
         assert_eq!(script.width, expected.bit_len());
@@ -1246,7 +1349,7 @@ pub fn exercise_hero_selection(
     let expected = [
         (FIRST, Some(1), None),
         (OWNER, Some(2), None),
-        (OWNER, None, Some(2)),
+        (OWNER, None, Some(0)),
     ];
     assert_eq!(describe(&records), expected);
     assert!(
@@ -1254,7 +1357,7 @@ pub fn exercise_hero_selection(
             .iter()
             .any(|record| record.entity == FIRST && record.movement)
     );
-    let first_cmfd = verify_controller(&records, SOLDIER, false);
+    let first_cmfd = verify_controller(&records, SOLDIER, false, true);
 
     // A later datagram ACK identifies the first body batch as lost.
     let following = client.receive();
@@ -1263,13 +1366,16 @@ pub fn exercise_hero_selection(
     client.send(ACK, Vec::new());
     let (retry, records) = next_body_frame(client, FIRST);
     assert_eq!(describe(&records), expected);
-    assert_eq!(verify_controller(&records, SOLDIER, false), first_cmfd);
+    assert_eq!(
+        verify_controller(&records, SOLDIER, false, true),
+        first_cmfd
+    );
     assert!(client.window.accept(retry.seq));
 
     let tick = BitReader::new(&retry.payload).var_a().unwrap();
     let first_input = tick + 32;
     let mut newest = first_input + 4;
-    let mut controller_end = 2; // The controller full frame just acknowledged.
+    let mut controller_end = 2; // The first selection delta just acknowledged.
     let observe_controller_ack = |records: &[WorldRecord], end: &mut u32| {
         for script in records
             .iter()
@@ -1279,7 +1385,11 @@ pub fn exercise_hero_selection(
         {
             let mut bits = script.bits();
             assert_eq!(bits.bits(3).unwrap(), 2);
-            let expected = crate::script_wire::owner_ack(bits.w_var().unwrap()).unwrap();
+            let cmfd = bits.w_var().unwrap();
+            if bits.w_var().unwrap() != 7 {
+                continue;
+            }
+            let expected = crate::script_wire::owner_ack(cmfd).unwrap();
             assert_eq!(script.width, expected.bit_len());
             assert_eq!(script.data, expected.as_bytes());
             assert!(script.first <= *end + 1);
@@ -1332,9 +1442,7 @@ pub fn exercise_hero_selection(
         .is_some();
     assert_eq!(corrected, attached);
 
-    let mut open = vec![1, 1];
-    open.extend(OWNER.to_le_bytes());
-    open.extend(OWNER.to_le_bytes());
+    let open = crate::game_replication::tests::picker_open_parameters(OWNER);
     send(client, 2, OPEN_OR_CLOSE, open);
     let deadline = Instant::now() + Duration::from_secs(2);
     let reopen_cmfd = loop {
@@ -1347,7 +1455,7 @@ pub fn exercise_hero_selection(
             .filter(|(entity, operation, _)| *entity != FIRST || operation.is_some())
             .collect();
         if !changes.is_empty() {
-            let [(entity, operation, span)] = changes.as_slice() else {
+            let [(entity, operation, _)] = changes.as_slice() else {
                 panic!("unexpected records while reopening hero selection: {changes:?}");
             };
             assert_eq!((*entity, *operation), (OWNER, None));
@@ -1356,10 +1464,14 @@ pub fn exercise_hero_selection(
                 .find(|record| record.entity == OWNER)
                 .and_then(|record| record.script.as_ref())
                 .expect("controller chunk while reopening hero selection");
-            if script.first == 0 {
-                assert!(span.unwrap() > controller_end);
-                controller_end = span.unwrap();
-                break verify_controller(&records, SOLDIER, true);
+            let mut bits = script.bits();
+            assert_eq!(bits.bits(3).unwrap(), 2);
+            bits.w_var().unwrap();
+            if bits.w_var().unwrap() != 7 {
+                assert!(script.first > 0 && script.first <= controller_end + 1);
+                assert!(script.first + script.span > controller_end);
+                controller_end = script.first + script.span;
+                break verify_controller(&records, SOLDIER, true, false);
             }
         }
         client.send(ACK, Vec::new());
@@ -1370,25 +1482,20 @@ pub fn exercise_hero_selection(
     };
     assert!(reopen_cmfd > first_cmfd);
 
-    let tracer = assets.heroes().find_hero("Tracer").unwrap().guid;
-    let (ordinal, next_hero) = if attached {
-        // This prepared catalog rejects Tracer's startup. The following
-        // selection must still use the second body generation and replace
-        // the original body in one acknowledged batch.
-        send(client, 3, PICK_HERO, tracer.to_le_bytes().to_vec());
-        (4, assets.heroes().find_hero("Reaper").unwrap().guid)
+    let next_hero = if attached {
+        assets.heroes().find_hero("Reaper").unwrap().guid
     } else {
-        (3, tracer)
+        assets.heroes().find_hero("Tracer").unwrap().guid
     };
-    send(client, ordinal, PICK_HERO, next_hero.to_le_bytes().to_vec());
+    send(client, 3, PICK_HERO, next_hero.to_le_bytes().to_vec());
     let (swap, records) = next_body_frame(client, SECOND);
     let swap_script = records
         .iter()
         .find(|record| record.entity == OWNER && record.script.is_some())
         .and_then(|record| record.script.as_ref())
         .expect("hero replacement controller frame");
-    assert_eq!(swap_script.first, 0);
-    assert!(swap_script.span > controller_end);
+    assert!(swap_script.first > 0 && swap_script.first <= controller_end + 1);
+    assert!(swap_script.first + swap_script.span > controller_end);
     assert_eq!(
         describe(&records),
         [
@@ -1398,7 +1505,7 @@ pub fn exercise_hero_selection(
             (OWNER, None, Some(swap_script.span))
         ],
     );
-    assert!(verify_controller(&records, next_hero, false) > reopen_cmfd);
+    assert!(verify_controller(&records, next_hero, false, false) > reopen_cmfd);
     assert!(client.window.accept(swap.seq));
     client.send(ACK, Vec::new());
 

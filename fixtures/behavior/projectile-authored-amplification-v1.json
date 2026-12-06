@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "build": "1.74.0.0.104319",
+  "scope": "synthetic shared flight-to-authored-effect context; actual Baptiste cast is a separate production-ingress regression",
+  "input": {
+    "source": 2684364033,
+    "reflector": 2684364289,
+    "target": 3221229618,
+    "receiver": 3221753856,
+    "loadout": "0x0B90000000000244",
+    "required": "0x0D80000000001111",
+    "excluded": "0x0D80000000002222",
+    "added": "0x0D80000000003333",
+    "additive_modifier": 1.0
+  },
+  "cases": [
+    {
+      "kind": "heal",
+      "amount": 50,
+      "expected": 100
+    },
+    {
+      "kind": "contact",
+      "amount": 12,
+      "expected": 24
+    },
+    {
+      "kind": "excluded",
+      "amount": 50,
+      "expected": 50
+    },
+    {
+      "kind": "missing_required",
+      "amount": 50,
+      "expected": 50
+    }
+  ],
+  "checks": [
+    "crossed context survives original receiver retirement",
+    "per-effect required/excluded/added tags remain authoritative",
+    "amount is transformed once before instigator resolution",
+    "contact weapon/impulse/source frame stay intact",
+    "boost sources stay attached to applied damage",
+    "reflected combat source is generation bound while authored sender stays original"
+  ]
+}

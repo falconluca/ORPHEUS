@@ -135,7 +135,10 @@ impl ProjectileLeases {
         mut evaluate: impl FnMut(u16, u16, &Json) -> Result<Value, EvalError>,
     ) -> io::Result<Self> {
         let mut definitions = Vec::new();
+        let mut visited_graphs = HashSet::new();
+        let mut subgraph_queue = Vec::new();
         for (&instance, state) in &snapshot.instances {
+            visited_graphs.insert(state.graph);
             let graph = graphs
                 .graph(state.graph)
                 .ok_or_else(|| invalid("missing volley graph"))?;
@@ -155,6 +158,26 @@ impl ProjectileLeases {
                     }
                 }
             }
+            collect_subgraph_indices(graph, &mut visited_graphs, &mut subgraph_queue);
+        }
+        // Also collect locally-predicted projectile definitions from lazily mounted
+        // hero subgraphs (e.g. Echo Sticky Bombs, Ashe Dynamite/B.O.B., Roadhog RMB)
+        // so their leases exist when the ability activates mid-life.
+        while let Some(gid) = subgraph_queue.pop() {
+            let Some(graph) = graphs.graph(gid) else {
+                continue;
+            };
+            for raw in 0..graph.states.len() {
+                let Some(node) = graph.state(raw) else {
+                    continue;
+                };
+                if node.class == "STUStatescriptStateWeaponVolley" && local_prediction(node) {
+                    if let Some(field) = node.field("m_projectileEntity") {
+                        projectile_definitions(field, &mut definitions);
+                    }
+                }
+            }
+            collect_subgraph_indices(graph, &mut visited_graphs, &mut subgraph_queue);
         }
         Self::new(slot, frame, definitions)
     }
@@ -202,6 +225,40 @@ pub fn predicted_sync(
         && field("m_numProjectilesPerShot", 1.0)? <= 7.0)
 }
 
+fn collect_subgraph_indices(
+    graph: &crate::script_graph::Graph,
+    visited: &mut HashSet<u32>,
+    queue: &mut Vec<u32>,
+) {
+    fn scan(value: &Json, visited: &mut HashSet<u32>, queue: &mut Vec<u32>) {
+        match value {
+            Json::String(_) => {
+                if let Some(gid) =
+                    asset_guid(value).and_then(crate::script_graph::graph_asset_index)
+                {
+                    if visited.insert(gid) {
+                        queue.push(gid);
+                    }
+                }
+            }
+            Json::Object(map) => {
+                for v in map.values() {
+                    scan(v, visited, queue);
+                }
+            }
+            Json::Array(items) => {
+                for v in items {
+                    scan(v, visited, queue);
+                }
+            }
+            _ => {}
+        }
+    }
+    for node in &graph.nodes {
+        scan(&node.fields, visited, queue);
+    }
+}
+
 fn projectile_definitions(value: &Json, out: &mut Vec<u64>) {
     match value {
         Json::Object(fields) => {
@@ -226,7 +283,22 @@ fn projectile_definitions(value: &Json, out: &mut Vec<u64>) {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ProjectileToken(u64);
+pub enum ProjectileToken {
+    Predicted(u64),
+    ServerOnly(u64),
+    Continuation(u64),
+}
+
+impl ProjectileToken {
+    pub(crate) const fn continuation(seq: u64) -> Self {
+        Self::Continuation(seq)
+    }
+
+    /// Allocate a non-predicted server-authoritative token outside the predicted counter range.
+    pub(crate) const fn server_only(seq: u64) -> Self {
+        Self::ServerOnly(seq)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct OwnerReport {
@@ -244,6 +316,7 @@ struct PendingProjectile {
     creates: IndexMap<u32, Confirmation>,
     created_at: Option<u32>,
     release_at: Option<(u32, bool)>,
+    release_point: Option<[f32; 3]>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -253,7 +326,7 @@ enum Confirmation {
     Released,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProjectileDelivery {
     Confirm {
         token: ProjectileToken,
@@ -264,6 +337,7 @@ pub enum ProjectileDelivery {
         token: ProjectileToken,
         entity: u32,
         explosion_frame: Option<u32>,
+        impact_point: Option<[f32; 3]>,
     },
 }
 
@@ -280,6 +354,8 @@ impl ProjectileDelivery {
             } => Ok(EntityUpdate {
                 entity,
                 operation: Some(Operation::Destroy),
+                // The owner's prediction already owns its contact location.
+                // A larger impact count at world XYZ replays another native effect.
                 ch2: explosion_frame
                     .map(|frame| projectile_wire::release(frame, 1))
                     .transpose()?,
@@ -328,7 +404,7 @@ impl OwnerProjectiles {
             return None; // the advertised lease has one projectile ID per definition and frame
         }
         self.next = self.next.checked_add(1)?;
-        let token = ProjectileToken(self.next);
+        let token = ProjectileToken::Predicted(self.next);
         self.pending.push(PendingProjectile {
             token,
             shot,
@@ -338,6 +414,7 @@ impl OwnerProjectiles {
             creates: IndexMap::new(),
             created_at: None,
             release_at: None,
+            release_point: None,
         });
         Some(token)
     }
@@ -399,6 +476,10 @@ impl OwnerProjectiles {
             .filter_map(|(&entity, &state)| (state == Confirmation::Arrived).then_some(entity))
     }
 
+    pub(crate) fn confirmed_entity(&self, entity: u32) -> bool {
+        self.pending.iter().any(|pending| pending.creates.get(&entity) == Some(&Confirmation::Arrived))
+    }
+
     pub fn confirmation_current(&self, token: ProjectileToken, entity: u32) -> bool {
         self.pending.iter().any(|pending| {
             pending.token == token
@@ -409,12 +490,37 @@ impl OwnerProjectiles {
         })
     }
 
+    /// A live room script owns the end of a grenade after its physical flight
+    /// stops. Keep its confirmed aliases until that script emits completion.
+    pub(crate) fn retain_scripted_flight(&mut self, token: ProjectileToken, tick: u32) {
+        if let Some(pending) = self.pending.iter_mut()
+            .find(|pending| pending.token == token && pending.release_at.is_none()) {
+            if let Some(created) = pending.created_at {
+                pending.bound = pending.bound.max(tick.saturating_sub(created).saturating_add(DELIVERY_GRACE));
+            }
+        }
+    }
+
     pub fn flight_ended(
         &mut self,
         token: ProjectileToken,
         travelled_ticks: u32,
         tick: u32,
         impact: bool,
+    ) {
+        self.flight_ended_at(token, travelled_ticks, tick, impact, None);
+    }
+
+    /// Keep the authoritative terminal pose with the reliable impact record.
+    /// In-flight corrections must not stop a predicted flight just to preserve
+    /// the position later needed by its impact effect and late native aliases.
+    pub(crate) fn flight_ended_at(
+        &mut self,
+        token: ProjectileToken,
+        travelled_ticks: u32,
+        tick: u32,
+        impact: bool,
+        point: Option<[f32; 3]>,
     ) {
         let Some(pending) = self
             .pending
@@ -424,6 +530,7 @@ impl OwnerProjectiles {
             return;
         };
         if pending.release_at.is_none() {
+            pending.release_point = point.filter(|point| impact && point.iter().all(|axis| axis.is_finite()));
             pending.release_at = Some((
                 pending
                     .shot
@@ -497,6 +604,7 @@ impl OwnerProjectiles {
                             token: pending.token,
                             entity,
                             explosion_frame: impact_frame,
+                            impact_point: pending.release_point,
                         });
                         *state = Confirmation::Released;
                     }
@@ -560,6 +668,7 @@ fn retire(
                 token: pending.token,
                 entity,
                 explosion_frame: impact_frame.filter(|_| state == Confirmation::Arrived),
+                impact_point: pending.release_point,
             });
         }
     }
@@ -665,6 +774,34 @@ mod tests {
     }
 
     #[test]
+    fn live_projectile_script_holds_its_alias_past_the_physical_bound() {
+        let fixture: Json = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-script-alias-v1.json"
+        )).unwrap();
+        let case = &fixture["lifecycle"];
+        let frame = case["shot_frame"].as_u64().unwrap() as u32;
+        let bound = case["physical_bound"].as_u64().unwrap() as u32;
+        let end = case["script_finishes"].as_u64().unwrap() as u32;
+        let shot = shot(frame);
+        let leases = ProjectileLeases::new(0, frame, [HELIX]).unwrap();
+        let entity = leases.entity(HELIX, frame, 0).unwrap();
+        let mut tracker = OwnerProjectiles::new(BODY, leases);
+        let token = tracker.admit(shot, HELIX, bound).unwrap();
+        tracker.owner_sent(1, frame, |_, _| Some((shot.activation, shot.activation_ms)), |_, _| true);
+        tracker.owner_arrival(1, true);
+        assert!(matches!(tracker.advance(frame).as_slice(), [ProjectileDelivery::Confirm { .. }]));
+        tracker.create_arrived(token, entity);
+        for tick in frame + 1..end {
+            tracker.retain_scripted_flight(token, tick);
+            assert!(tracker.advance(tick).is_empty(), "script alias retired at {tick}");
+            assert_eq!(tracker.confirmed_entities(token).collect::<Vec<_>>(), [entity]);
+        }
+        tracker.flight_ended(token, 0, end, false);
+        assert!(matches!(tracker.advance(end).as_slice(),
+            [ProjectileDelivery::Destroy { entity: retired, explosion_frame: None, .. }] if *retired == entity));
+    }
+
+    #[test]
     fn each_prediction_releases_at_its_own_confirmation_after_contact() {
         let contract: Json = serde_json::from_str(include_str!(
             "../../fixtures/behavior/projectile-alias-release-v1.json"
@@ -717,6 +854,7 @@ mod tests {
                 token,
                 entity: original,
                 explosion_frame: Some(original_at + RELEASE_AHEAD),
+                impact_point: None,
             }]
         );
         tracker.create_arrived(token, original);
@@ -731,6 +869,7 @@ mod tests {
                 token,
                 entity: alias,
                 explosion_frame: Some(alias_at + RELEASE_AHEAD),
+                impact_point: None,
             }]
         );
         assert!(!tracker.confirmation_current(token, alias));
@@ -781,6 +920,7 @@ mod tests {
                     token,
                     entity: original,
                     explosion_frame: Some(impact_tick + RELEASE_AHEAD),
+                    impact_point: None,
                 }]
             );
             assert!(!tracker.confirmation_current(token, original));
@@ -803,6 +943,7 @@ mod tests {
                         token,
                         entity: alias,
                         explosion_frame: Some(alias_release + RELEASE_AHEAD),
+                        impact_point: None,
                     }]
                 );
             } else {
@@ -846,7 +987,8 @@ mod tests {
             [ProjectileDelivery::Destroy {
                 token,
                 entity,
-                explosion_frame: None
+                explosion_frame: None,
+                impact_point: None,
             }]
         );
         tracker.create_arrived(token, entity);
@@ -887,12 +1029,14 @@ mod tests {
                 ProjectileDelivery::Destroy {
                     token,
                     entity: original,
-                    explosion_frame
+                    explosion_frame,
+                    impact_point: None,
                 },
                 ProjectileDelivery::Destroy {
                     token,
                     entity: alias,
-                    explosion_frame
+                    explosion_frame,
+                    impact_point: None,
                 },
             ]
         );
@@ -923,8 +1067,108 @@ mod tests {
                 token,
                 entity,
                 explosion_frame: None,
+                impact_point: None,
             }]
         );
         assert!(tracker.advance(due + 1).is_empty());
     }
+
+    #[test]
+    fn terminal_projectile_position_survives_late_aliases_and_reliable_release() {
+        use crate::bits::BitReader;
+        let fixture: Json = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-terminal-position-v1.json")).unwrap();
+        let input = &fixture["input"];
+        let frame = input["shot_frame"].as_u64().unwrap() as u32;
+        let contact = input["contact_tick"].as_u64().unwrap() as u32;
+        let point: [f32;3] = serde_json::from_value(input["point"].clone()).unwrap();
+        let shot = shot(frame);
+        let leases = ProjectileLeases::new(0, frame, [HELIX]).unwrap();
+        let original = leases.entity(HELIX, frame, 0).unwrap();
+        let alias = leases.entity(HELIX, frame+4, 0).unwrap();
+        let mut tracker = OwnerProjectiles::new(BODY, leases);
+        let token = tracker.admit(shot, HELIX, 80).unwrap();
+        tracker.owner_sent(3, frame+4, |_,_|Some((shot.activation,shot.activation_ms)), |_,_|true);
+        tracker.owner_arrival(3,true);
+        assert_eq!(tracker.advance(frame+5).len(),2);
+        tracker.create_arrived(token,original);
+        tracker.flight_ended_at(token,2,contact,true,Some(point));
+        // A duplicate outcome cannot move a settled impact to another location.
+        tracker.flight_ended_at(token,2,contact,true,Some([900.,800.,700.]));
+        let first=tracker.advance(contact);
+        assert_eq!(first.len(),1);
+        assert_eq!(first[0],ProjectileDelivery::Destroy {
+            token,entity:original,explosion_frame:Some(contact+RELEASE_AHEAD),impact_point:Some(point),
+        });
+        assert!(tracker.advance(contact+1).is_empty());
+        tracker.create_arrived(token,alias);
+        let second=tracker.advance(contact+2);
+        assert_eq!(second.len(),1);
+        assert_eq!(second[0],ProjectileDelivery::Destroy {
+            token,entity:alias,explosion_frame:Some(contact+2+RELEASE_AHEAD),impact_point:Some(point),
+        });
+        for (offset,delivery) in [(0,first[0]),(2,second[0])] {
+            let update=delivery.update().unwrap();
+            // Re-enqueuing a lost immutable release retains exactly the same bytes.
+            assert_eq!(delivery.update().unwrap(),update);
+            let state=update.ch2.unwrap();
+            let mut r=BitReader::with_range(state.as_bytes(),0,state.bit_len()).unwrap();
+            assert!(!r.bit().unwrap());assert!(r.bit().unwrap());
+            assert_eq!(r.var_b().unwrap(),u32::MAX);
+            assert_eq!(r.var_b().unwrap(),contact+offset+RELEASE_AHEAD+1);
+            assert_eq!(r.bits(2).unwrap(),0);
+            let received:[f32;3]=std::array::from_fn(|_|r.f32().unwrap());
+            assert_eq!(received,[0.,-1000.,0.],
+                "native104319 predicted release suppresses additional impact FX; physical XYZ remains on the delivery metadata");
+            assert!(!r.bit().unwrap(),"terminal baseline velocity is zero");
+            assert_eq!(r.bits(4).unwrap(),0);
+            assert!(r.bit().unwrap());assert!(r.bit().unwrap());
+            assert_eq!(r.bits(4).unwrap(),1);
+            assert_eq!(r.bits(6).unwrap(),0);
+            assert_eq!(r.left(),0);
+        }
+        for (impact,invalid) in [(false,point),(true,[f32::NAN,0.,0.])] {
+            let leases=ProjectileLeases::new(0,frame,[HELIX]).unwrap();
+            let entity=leases.entity(HELIX,frame,0).unwrap();
+            let mut tracker=OwnerProjectiles::new(BODY,leases);
+            let token=tracker.admit(shot,HELIX,80).unwrap();
+            tracker.owner_sent(1,frame,|_,_|Some((shot.activation,shot.activation_ms)),|_,_|true);
+            tracker.owner_arrival(1,true);
+            assert_eq!(tracker.advance(frame).len(),1);
+            tracker.create_arrived(token,entity);
+            tracker.flight_ended_at(token,2,contact,impact,Some(invalid));
+            let ended=tracker.advance(contact);
+            assert_eq!(ended.len(),1);
+            assert!(matches!(ended[0],ProjectileDelivery::Destroy {impact_point:None,..}));
+            assert_eq!(ended[0].update().unwrap().ch2.is_some(),impact,
+                "no-impact cancellation never creates an explosion state");
+        }
+    }
+
+
+    #[test]
+    fn predicted_owner_release_does_not_replay_extra_impact_fx_at_world_coordinates() {
+        let fixture: Json = serde_json::from_str(include_str!(
+            "../../fixtures/behavior/projectile-predicted-release-visual-v1.json")).unwrap();
+        let frame=fixture["input"]["frame"].as_u64().unwrap() as u32;
+        let point:[f32;3]=serde_json::from_value(fixture["input"]["physical_point"].clone()).unwrap();
+        let bytes=fixture["expected"]["wire_hex"].as_str().unwrap();
+        let expected:Vec<u8>=(0..bytes.len()).step_by(2)
+            .map(|i|u8::from_str_radix(&bytes[i..i+2],16).unwrap()).collect();
+        for kind in fixture["cases"].as_array().unwrap() {
+            for entity in fixture["input"]["aliases"].as_array().unwrap() {
+                let update=ProjectileDelivery::Destroy {
+                    token:ProjectileToken::server_only(123),
+                    entity:entity.as_u64().unwrap() as u32,
+                    explosion_frame:Some(frame),
+                    impact_point:Some(point),
+                }.update().unwrap();
+                let state=update.ch2.expect("the native delayed-impact release remains available");
+                assert_eq!(state.bit_len(),fixture["expected"]["bits"].as_u64().unwrap() as usize);
+                assert_eq!(state.as_bytes(),expected.as_slice(),
+                    "{kind}: owner release must retain the independently pinned hidden-position bytes; supplying worldXYZ manufactures an additional visible native impact effect");
+            }
+        }
+    }
+
 }

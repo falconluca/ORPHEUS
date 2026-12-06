@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "case_id": "chain-hook-recipient-pull-v1",
+  "build": 104319,
+  "scenario": "A stationary hostile player or training bot stands eight metres down a clear lane. Chain Hook must damage and pull that recipient to Roadhog, then release control for a weapon input.",
+  "input": {
+    "cast_frame": 560,
+    "end_frame": 720,
+    "target_distance_m": 8,
+    "weapon_frame": 690
+  },
+  "expected": {
+    "minimum_pull_m": 3,
+    "maximum_final_distance_m": 4.5,
+    "minimum_contact_damage": 1,
+    "primary_works_after_hook": true,
+    "minimum_victim_travel_m": 3,
+    "maximum_caster_displacement_m": 0.5,
+    "owner_and_observer_receive_victim_pull_m": 3
+  },
+  "original_client_acceptance": [
+    "Hook cable and target movement remain visible from caster and victim.",
+    "Recipient arrives in front of Roadhog, releases from stun and is not pulled through solid cover."
+  ],
+  "authored_evidence": {
+    "graph": "0x05800000000001C8",
+    "node": 17,
+    "any_entity_flags": 64,
+    "all_entity_flags": 16384,
+    "excluded_entity_flags": 20,
+    "exclude_relationship": 1,
+    "interpretation": "Bit14 character mover capability is inferred from the only two 104319 all-mask users: Hook and Whip Shot. It is supplied only for an actor with a captured character capsule, not from hero identity."
+  }
+}

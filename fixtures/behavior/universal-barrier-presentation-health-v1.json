@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "case_id": "universal-barrier-presentation-health-v1",
+  "build": 104319,
+  "contract": "A health-bearing shield publishes current health and the maximum actually consumed by its authored presentation graph. Full health must not select damaged presentation; damage reduces shield health before reaching a protected actor. Native renderer acceptance remains separate from graph delivery.",
+  "synthetic": [
+    {
+      "current": 700,
+      "maximum": 700,
+      "damage": 100,
+      "after": 600
+    },
+    {
+      "current": 250,
+      "maximum": 250,
+      "damage": 100,
+      "after": 150
+    },
+    {
+      "current": 1600,
+      "maximum": 1600,
+      "damage": 100,
+      "after": 1500
+    },
+    {
+      "current": 600,
+      "maximum": 600,
+      "damage": 100,
+      "after": 500
+    }
+  ],
+  "prepared_104319": [
+    {
+      "hero": "Reinhardt",
+      "definition": 282,
+      "presentation_graph": 150,
+      "health": 1600,
+      "button": 2,
+      "maximum_input": {
+        "variable": 587,
+        "scope": "instance",
+        "sync_slot": 11
+      },
+      "attached_creation": true
+    },
+    {
+      "hero": "Brigitte",
+      "definition": 8836,
+      "presentation_graph": 3812,
+      "health": 250,
+      "button": 2,
+      "maximum_input": {
+        "variable": 587,
+        "scope": "instance",
+        "sync_slot": 11
+      },
+      "attached_creation": true
+    },
+    {
+      "hero": "Sigma",
+      "definition": 11557,
+      "presentation_graph": 6698,
+      "health": 700,
+      "button": 2,
+      "maximum_input": {
+        "variable": 1762,
+        "scope": "entity",
+        "sync_slot": 34
+      },
+      "attached_creation": false
+    },
+    {
+      "hero": "Orisa",
+      "definition": 5281,
+      "presentation_graph": 3032,
+      "health": 600,
+      "button": 16,
+      "maximum_input": {
+        "variable": 587,
+        "scope": "instance",
+        "sync_slot": 11
+      },
+      "attached_creation": false
+    }
+  ],
+  "client_acceptance": "reopened: original-client 58ea reports invisible Reinhardt, damaged Brigitte at full health, and shots passing shields",
+  "observer_contract": {
+    "current_health_variable": 253,
+    "default": "private until an included graph declares entity remote synchronization",
+    "late_presentation": "an authored declaration introduced after the baseline publishes current health and later damage deltas",
+    "server_only": "an explicit exclusion remains private after its graph ends",
+    "wire_evidence": "independently decode baseline and delta entity variables; do not substitute VM values for received values"
+  },
+  "npc_projectile_contract": {
+    "shooter_body": "1403",
+    "shooter_graph": "0B92",
+    "protected_feet": [
+      0,
+      0,
+      8
+    ],
+    "floating_panel_origin": [
+      0,
+      3.05,
+      4
+    ],
+    "expect": "native NPC fire damages unprotected control; with a shield, the first projectile damages shield health and leaves the protected actor unchanged"
+  },
+  "attached_create_clock": {
+    "build": 104319,
+    "reference_frame": 4294967295,
+    "movement_frame": "packet_frame",
+    "preserve": [
+      "movement_parent",
+      "relative_position",
+      "relative_rotation"
+    ],
+    "client_visibility": "Requires original-client acceptance; decoded movement timing is headless evidence."
+  },
+  "contract_adjustment_131d": "The previous blanket requirement for entity1762 was not authored for Rein0096, Brig0EE4 or Orisa0BD8; these consume instance587. Sigma1A2A consumes entity1762. The test now verifies each declared public synchronization slot and its corresponding effective value, while retaining independent wire checks for current253 and attached movement clocks. This test correction is not an ability fix or client visibility acceptance."
+}

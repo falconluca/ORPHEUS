@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "case_id": "pet-bone-frame-v1",
+  "build": 104319,
+  "scenario": "A named-bone pet attachment preserves the authored BoneGUID and expresses its initial transform in that bone's local frame. Physics remains world-space. Owner and observer decode the same model geometry after composing native parent, bone, local translation and quaternion.",
+  "coordinates": "metres; Y-up; column-major affine; XYZ/W quaternion",
+  "synthetic": {
+    "parent_frame": [
+      0,
+      0,
+      -1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      10,
+      2,
+      20,
+      1
+    ],
+    "bone_frame": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      -1,
+      0,
+      0,
+      0.4,
+      1.5,
+      0.2,
+      1
+    ],
+    "local_position": [
+      0,
+      0,
+      0.2
+    ],
+    "local_quaternion": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "negative_controls": [
+      "drop BoneGUID to root frame",
+      "reuse model/world position as bone-local",
+      "drop local quaternion or bone basis"
+    ],
+    "bone_world_frame": [
+      0,
+      0,
+      -1,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      -1,
+      0,
+      0,
+      10.2,
+      3.5,
+      19.6,
+      1.0
+    ],
+    "world_position": [
+      10.2,
+      3.3,
+      19.6
+    ],
+    "world_forward": [
+      0,
+      -1,
+      0
+    ],
+    "world_up": [
+      1,
+      0,
+      0
+    ]
+  },
+  "prepared_104319": {
+    "hero": "Reinhardt",
+    "definition": "0x040000000000011A",
+    "graph": 149,
+    "pet_node": 51,
+    "bone": "0x088000000000008C",
+    "hardpoint": "0x0DC0000000000029",
+    "forward_offset": 0.2,
+    "source": "authored 104319 StatePet 0095:51; no proprietary matrices or mesh included",
+    "client_acceptance": "pending"
+  }
+}

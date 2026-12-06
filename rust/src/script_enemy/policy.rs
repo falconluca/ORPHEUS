@@ -19,7 +19,7 @@ impl EnemyScripts {
         admission
     }
 
-    fn legacy_projectile_control_allowed(
+    pub(crate) fn legacy_projectile_control_allowed(
         &self,
         graphs: &GraphStore,
         binding: &EnemyBinding,
@@ -324,6 +324,46 @@ impl EnemyScripts {
         detach: Option<(u32, u16)>,
         attach: Option<(u32, f64)>,
     ) -> Result<Option<u16>, String> {
+        self.with_body_world(graphs, binding, vitals, |body, world| {
+            if let Some((source, instance)) = detach {
+                body.detach_witch_staff(instance, world)?;
+                world
+                    .control_records
+                    .witch_staff_sources
+                    .shift_remove(&source);
+            }
+            attach
+                .map(|(source, amount)| body.attach_witch_staff(source, amount, world))
+                .transpose()
+        })
+    }
+
+    pub(crate) fn status_script(
+        &mut self,
+        graphs: &GraphStore,
+        binding: &EnemyBinding,
+        vitals: &mut Vitals,
+        op: crate::game_combat::status_scripts::StatusScriptOp<'_>,
+    ) -> Result<Option<u16>, String> {
+        // An NPC graph can deliver messages to its paired controller while
+        // mounting the wrapper. Publish the pair and the vitals together.
+        let mut scripts = self.clone();
+        let mut health = vitals.clone();
+        let outcome = scripts.with_body_world(graphs, binding, &mut health, |body, world| {
+            op.run(body, world)
+        })?;
+        *self = scripts;
+        *vitals = health;
+        Ok(outcome)
+    }
+
+    fn with_body_world<T>(
+        &mut self,
+        graphs: &GraphStore,
+        binding: &EnemyBinding,
+        vitals: &mut Vitals,
+        run: impl FnOnce(&mut Component, &mut EnemyWorld<'_>) -> Result<T, InitFault>,
+    ) -> Result<T, String> {
         let mut world = EnemyWorld {
             retirement_requested: &mut self.retirement_requested,
             messages: &mut self.messages,
@@ -340,19 +380,7 @@ impl EnemyScripts {
                 .ok_or("enemy controller halted")?
                 .variables,
         };
-        if let Some((source, instance)) = detach {
-            self.body
-                .detach_witch_staff(instance, &mut world)
-                .map_err(|error| error.to_string())?;
-            world
-                .control_records
-                .witch_staff_sources
-                .shift_remove(&source);
-        }
-        let instance = attach
-            .map(|(source, amount)| self.body.attach_witch_staff(source, amount, &mut world))
-            .transpose()
-            .map_err(|error| error.to_string())?;
+        let instance = run(&mut self.body, &mut world).map_err(|error| error.to_string())?;
         let body = self.body.snapshot().ok_or("enemy body halted")?;
         if !body.initialization_complete() {
             return Err(format!("enemy body: {:?}", body.diagnostics));
@@ -585,9 +613,13 @@ impl EnemyScripts {
                     let Ok(Some(hit)) = HitDefinition::from_authored(direct, &mut evaluate) else {
                         continue;
                     };
-                    let Some(directions) =
-                        shotgun_directions(&node.fields, forward, &shot, node.pos, &mut evaluate)
-                    else {
+                    let Some(directions) = crate::weapon_spread::authored_ring_directions(
+                        &node.fields,
+                        forward,
+                        &shot,
+                        node.pos,
+                        &mut evaluate,
+                    ) else {
                         continue;
                     };
                     weapons.hitscan.push(EnemyHitscanVolley {
@@ -850,7 +882,7 @@ impl EnemyScripts {
         frame: u32,
     ) -> Result<(), String> {
         if !is_junkenstein_mode(binding.mode)
-            || !crate::junkenstein_host::common_corpse_due(
+            || !crate::pve_encounter::host::common_corpse_due(
                 binding.hero,
                 vitals.death().map(|death| death.frame),
                 frame,
@@ -881,15 +913,18 @@ impl EnemyScripts {
     pub(crate) fn queue_death(
         &mut self,
         source: crate::vitals::Death,
-        critical: bool,
-        loadout: Option<u64>,
+        impact: Option<&crate::game_hitscan::Impact>,
     ) -> Result<(), String> {
         self.clear_pending_script_motion();
         self.body.set_owner_dead(true);
-        self.body
-            .queue_body_death(source.killer, critical, loadout, Some(source.frame))
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+        crate::game_hitscan::queue_script_death(
+            &mut self.body,
+            source.killer,
+            impact,
+            Some(source.frame),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
     }
 
     pub fn advance(
@@ -1243,51 +1278,103 @@ pub(crate) fn projectile_pattern(
     position: u16,
     evaluate: &mut impl FnMut(&Json) -> Result<Value, ShotConfigError>,
 ) -> Option<ProjectilePattern> {
-    let ballistics = ProjectileBallistics::from_fields(fields, &mut *evaluate).ok()??;
-    let directions = match fields["m_5EC1EB38"]["$"].as_str()? {
-        "STU_613BDDB0" => shotgun_directions(fields, forward, shot, position, evaluate)?,
-        "STU_239B571E" => vec![forward],
-        _ => return None,
+    projectile_pattern_with_critical(fields, forward, shot, position, 1.0, evaluate)
+}
+
+/// Conservative 104319 transition profile observed on a naturally expiring carrier.
+/// The individual trigger meanings are not recovered. Additional non-null settings
+/// remain unsupported; they must not turn another authored transition into expiry.
+pub(crate) fn projectile_expiry_pattern(
+    transition: &Json,
+    forward: [f64; 3],
+    shot: &script_init::ShotEvent,
+    position: u16,
+    default_critical: f64,
+    evaluate: &mut impl FnMut(&Json) -> Result<Value, ShotConfigError>,
+) -> Option<ProjectilePattern> {
+    if !known_projectile_expiry_profile_104319(transition) {
+        return None;
+    }
+    projectile_pattern_with_critical(
+        &transition["m_volley"],
+        forward,
+        shot,
+        position,
+        default_critical,
+        evaluate,
+    )
+}
+
+fn known_projectile_expiry_profile_104319(transition: &Json) -> bool {
+    let Some(fields) = transition.as_object() else {
+        return false;
     };
-    Some(ProjectilePattern {
-        ballistics,
-        gravity: authored_gravity(fields, &mut *evaluate).ok()?,
-        directions,
-        damage_tags: damage_tags(&fields["m_6396149F"], evaluate).collect(),
+    if transition["$"] != "STU_DB5FDC79" {
+        return false;
+    }
+    let flag_literal = &transition["m_756187FA"];
+    if flag_literal["$"] != "STUConfigVarBool"
+        || !(flag_literal["m_value"].as_bool() == Some(true)
+            || flag_literal["m_value"].as_i64() == Some(1))
+    {
+        return false;
+    }
+    for name in ["m_0E10C877", "m_774BACB7"] {
+        let literal = &transition[name];
+        if literal["$"] != "STUConfigVarInt" || literal["m_value"].as_i64() != Some(180) {
+            return false;
+        }
+    }
+    for name in ["m_756187FA", "m_0E10C877", "m_774BACB7"] {
+        let literal = &transition[name];
+        if !literal["m_EE729DCB"].is_null() && literal["m_EE729DCB"].as_i64() != Some(0) {
+            return false;
+        }
+        if !literal.as_object().is_some_and(|members| {
+            members.iter().all(|(key, value)| {
+                matches!(key.as_str(), "$" | "m_value" | "m_EE729DCB") || value.is_null()
+            })
+        }) {
+            return false;
+        }
+    }
+    fields.iter().all(|(key, value)| {
+        matches!(
+            key.as_str(),
+            "$" | "m_volley" | "m_756187FA" | "m_0E10C877" | "m_774BACB7"
+        ) || value.is_null()
     })
 }
 
-fn shotgun_directions(
+pub(crate) fn projectile_pattern_with_critical(
     fields: &Json,
     forward: [f64; 3],
     shot: &script_init::ShotEvent,
     position: u16,
+    default_critical: f64,
     evaluate: &mut impl FnMut(&Json) -> Result<Value, ShotConfigError>,
-) -> Option<Vec<[f64; 3]>> {
-    use crate::script_expr::{to_float, to_int};
-
+) -> Option<ProjectilePattern> {
+    let ballistics =
+        ProjectileBallistics::from_fields_with_critical(fields, default_critical, &mut *evaluate)
+            .ok()??;
     let launch = &fields["m_5EC1EB38"];
-    if launch["$"] != "STU_613BDDB0" {
-        return None;
-    }
-    let cone = to_float(&evaluate(&launch["m_spread"]).ok()?);
-    let count = to_int(&evaluate(&fields["m_numProjectilesPerShot"]).ok()?, 0);
-    if !(0.0..90.0).contains(&cone) || !(1..=32).contains(&count) {
-        return None;
-    }
-    let rings: Vec<_> = launch["m_0D30E40C"]
-        .as_array()?
-        .iter()
-        .map(|row| {
-            let radius = to_float(&evaluate(&row["m_6425FFB9"]).ok()?);
-            let size = to_int(&evaluate(&row["m_B19BD35D"]).ok()?, 0);
-            ((0.0..=1.0).contains(&radius) && (1..=count).contains(&size))
-                .then_some((radius, size as usize))
-        })
-        .collect::<Option<_>>()?;
-    (rings.iter().map(|(_, size)| size).sum::<usize>() == count as usize).then(|| {
-        crate::weapon_spread::ring_directions(forward, cone.to_radians(), &rings, shot, position)
-            .collect()
+    let directions = match launch["$"].as_str()? {
+        "STU_613BDDB0" => crate::weapon_spread::authored_ring_directions(
+            fields, forward, shot, position, evaluate,
+        )?,
+        "STU_239B571E" => vec![crate::projectile_flight::direct_projectile_direction(
+            launch,
+            forward,
+            &mut *evaluate,
+        )?],
+        _ => return None,
+    };
+    Some(ProjectilePattern {
+        forward,
+        ballistics,
+        gravity: authored_gravity(fields, &mut *evaluate).ok()?,
+        directions,
+        damage_tags: damage_tags(&fields["m_6396149F"], evaluate).collect(),
     })
 }
 
@@ -1417,4 +1504,42 @@ pub(super) fn fixture_with_graphs(
         },
     };
     (graphs, codecs, definition, request)
+}
+
+#[cfg(test)]
+mod expiry_profile_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn profile() -> Json {
+        json!({
+            "$": "STU_DB5FDC79",
+            "m_756187FA": {"$": "STUConfigVarBool", "m_value": 1},
+            "m_0E10C877": {"$": "STUConfigVarInt", "m_value": 180},
+            "m_774BACB7": {"$": "STUConfigVarInt", "m_value": 180},
+            "m_CACCED35": null,
+            "m_volley": {}
+        })
+    }
+
+    #[test]
+    fn expiry_profile_accepts_only_recovered_shape_without_graph_or_hero_keys() {
+        let original = profile();
+        assert!(known_projectile_expiry_profile_104319(&original));
+        for field in ["m_756187FA", "m_0E10C877", "m_774BACB7"] {
+            let mut changed = original.clone();
+            changed[field]["m_value"] = json!(0);
+            assert!(!known_projectile_expiry_profile_104319(&changed));
+            changed[field] = Json::Null;
+            assert!(!known_projectile_expiry_profile_104319(&changed));
+        }
+        for field in ["m_CACCED35", "unknown"] {
+            let mut changed = original.clone();
+            changed[field] = json!({"$":"STUConfigVarBool","m_value":1});
+            assert!(!known_projectile_expiry_profile_104319(&changed));
+        }
+        let mut changed = original;
+        changed["$"] = json!("unsupported");
+        assert!(!known_projectile_expiry_profile_104319(&changed));
+    }
 }

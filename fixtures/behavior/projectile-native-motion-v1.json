@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "case_id": "projectile.native-motion.v1",
+  "target_build": 104319,
+  "evidence": "Blank-baseline Ch2 states in projectile_wire carry no velocity; production casts must not use this partial state while native flight is running.",
+  "input_heroes": [
+    "Sombra",
+    "Orisa",
+    "Mei"
+  ],
+  "expected": [
+    "real input produces flight",
+    "no blank motion overwrite while airborne",
+    "settled script lifetime remains supported",
+    "Blizzard input consumes charge and applies a field after contact"
+  ],
+  "original_client_acceptance": "pending"
+}

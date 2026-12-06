@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "case_id": "script-foreign-target-tags-v1",
+  "input": {
+    "source": 51,
+    "target": 53,
+    "target_generation": 7,
+    "replacement_generation": 8,
+    "tag": "0x0D60000000000042"
+  },
+  "expected": {
+    "overlapping_grants": 2,
+    "after_one_grant_ends": 1,
+    "while_suppressed": false,
+    "after_suppression_ends": true,
+    "inherited_by_replacement": 0,
+    "reapplied_to_replacement": 1,
+    "after_teardown": 0
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "case_id": "statescript.priority-only-lock.v1",
+  "variable": 7605,
+  "available": 900,
+  "priority": "0x0C40000000000015",
+  "messages": [
+    1,
+    2,
+    1,
+    2
+  ],
+  "expected": [
+    true,
+    false,
+    true,
+    false,
+    true
+  ],
+  "contract": "Adding or removing a null-valued Stack changes MayTakeOver even when the effective variable value remains null."
+}

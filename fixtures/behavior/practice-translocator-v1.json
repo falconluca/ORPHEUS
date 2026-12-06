@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "case_id": "practice.translocator-launch-settle-recall.v1",
+  "target_build": 104319,
+  "evidence": {
+    "kind": "synthetic-prepared-runtime",
+    "client_acceptance": false,
+    "authored_output": {
+      "graph": "0x0580000000000C19",
+      "node": 7,
+      "field": "m_505472EF",
+      "variable": 5875,
+      "control_policy_field": "m_55E8761C.m_FAEB0057",
+      "control_policy_value": false,
+      "requires_identity_independent_of_control_policy": true
+    },
+    "clearance_contract": "capsule-placement-v1.json",
+    "owner_contract": "projectile-owner-existence-v1.json",
+    "owner_component_scope": "Component72 is present and creatorBody is retained independently. Exact raw owner policy of0C19:7 WeaponVolley default remains native investigation; no CreateBody owner expression is asserted.",
+    "native_alias_delivery": {
+      "actor_identity": "Authored0C19 volley output5875, independent of standalone world Create records.",
+      "before_each_recall": [
+        "Authoritative room actor pose and projectile script binding exist.",
+        "A confirmed native alias has a received Create, received position and acknowledged0C1A script.",
+        "Acknowledged owner0C19 output5875 refers to a confirmed native alias; the room output remains the separate authoritative actor."
+      ],
+      "standalone_actor_create": false,
+      "acceptance": "Headless native alias identity and delivery only; original-client rendering remains manual."
+    }
+  },
+  "input": {
+    "throw_frame": 85,
+    "teleport_frame": 350,
+    "end_frame": 440,
+    "projectile_definition": "0x0400000000001575",
+    "settle_window": [
+      290,
+      340
+    ]
+  },
+  "expected": {
+    "settled_drift_metres": 0.15,
+    "teleport_destination_tolerance_metres": 1.0,
+    "minimum_teleport_distance_metres": 0.5,
+    "post_teleport_shots_min": 3,
+    "one_entity_through_flight_and_contact": true,
+    "authored_entity_reference_while_flying": true,
+    "recall_uses_live_beacon_anchor": true,
+    "creator_body_kept_in_room_frame": true
+  }
+}
