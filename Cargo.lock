@@ -846,6 +846,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1038,9 +1047,11 @@ dependencies = [
  "hmac",
  "httparse",
  "indexmap",
+ "inventory",
  "mio",
  "mlua",
  "orpheus-collision",
+ "orpheus-macro",
  "orpheus-runtime",
  "orpheus-statescript",
  "orpheus-wire",
@@ -1071,6 +1082,15 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "orpheus-macro"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
 ]
 
 [[package]]

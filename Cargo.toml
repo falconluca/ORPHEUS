@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "rust/crates/collision",
-    "rust/crates/golden-trace",
+    "rust/crates/golden-trace", "rust/crates/macro",
     "rust/crates/runtime",
     "rust/crates/statescript",
     "rust/crates/wire",
@@ -107,7 +107,9 @@ path = "rust/tests/seismic_slam.rs"
 [[test]]
 name = "server_bind_host"
 path = "rust/tests/server_bind_host.rs"
-
+[[test]]
+name = "derive_opcode"
+path = "rust/tests/derive_opcaode.rs"
 [[bench]]
 name = "script_actions"
 path = "rust/benches/script_actions.rs"
@@ -137,6 +139,7 @@ orpheus-collision = { path = "rust/crates/collision" }
 orpheus-runtime = { path = "rust/crates/runtime" }
 orpheus-statescript = { path = "rust/crates/statescript" }
 orpheus-wire = { path = "rust/crates/wire" }
+orpheus-macro = { path = "rust/crates/macro" }
 prost = "0.14"
 prost-reflect = "0.16"
 serde = { version = "1", features = ["derive"] }
@@ -145,9 +148,10 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+inventory = "0.3.25"
 
 [profile.dev]
-debug = false
+debug = true
 
 [profile.test]
 debug = false

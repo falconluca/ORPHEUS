@@ -17,8 +17,6 @@ use std::{
 
 mod custom_rooms;
 
-use custom_rooms::{CustomRooms, RoomEvent, RoomPeer};
-
 use crate::{
     accounts::{Account, Accounts, load_or_create_profile},
     bnet_protocol::Protocol,
@@ -52,9 +50,12 @@ use crate::{
     scene_assets::{PreparedScene, SceneAssets},
     service_tcp::{PeerStream, PeerWorkers, accept},
 };
+use custom_rooms::{CustomRooms, RoomEvent, RoomPeer};
+use orpheus_macro::recv;
 
 #[cfg(feature = "inspector")]
 use crate::debug_http::DebugHttp;
+use crate::lobby_transport::{Opcode, dump_lobby_message};
 
 const MAX_LOBBY_PEERS: usize = 32;
 const ACCEPT_POLL: Duration = Duration::from_millis(10);
@@ -346,6 +347,13 @@ impl Server {
             }
             None => None,
         };
+        //init router
+        let mut  router:HashMap<Opcode,HandlerFn> = HashMap::new();
+        for entry in inventory::iter::<RouteEntry> {
+            router.insert(entry.opcode, entry.handler);
+        }
+        #[cfg(debug_assertions)]
+        println!("router size: {}", router.len() );
         let shared = Arc::new(Lobby {
             signing_key,
             schemas,
@@ -367,6 +375,7 @@ impl Server {
             game: Arc::clone(&game),
             #[cfg(feature = "lua-mods")]
             mod_host: mod_host.clone(),
+            router,
         });
         let (stop_lobby, shutdown) = mpsc::channel();
         let lobby = thread::Builder::new()
@@ -540,6 +549,20 @@ fn local_account(
     }
     accounts.get(&load_or_create_profile(template)?.player_name)
 }
+//cause there is not a context for the entire project.
+//so, i let this struct house the lobby, lease, and so on.
+pub  struct LobbyCtx<'ctx,'session> {
+    lobby: &'ctx Lobby,
+    lease: &'ctx LoginLease<'session>,
+    session: &'ctx mut LobbySession<'session>,
+    login: &'ctx PreparedLogin
+}
+pub type HandlerFn = fn(&mut LobbyCtx<'_, '_>,&LobbyMessage) -> Result<(), &'static str>;
+pub struct RouteEntry {
+    pub opcode: Opcode,
+    pub handler: HandlerFn,
+}
+inventory::collect!(RouteEntry);
 
 struct Lobby {
     signing_key: [u8; 64],
@@ -562,6 +585,7 @@ struct Lobby {
     game: Arc<GameService>,
     #[cfg(feature = "lua-mods")]
     mod_host: Option<Arc<Mutex<crate::mod_script::ModHost>>>,
+    router: HashMap<Opcode, HandlerFn>,
 }
 
 struct ActiveLobbyPeer {
@@ -868,6 +892,7 @@ impl Lobby {
         else {
             return Ok(());
         };
+        //login
         let login = match session.prepare_login(&self.accounts, || Ok(Arc::clone(&self.local)))? {
             LoginRequest::Prepared(login) => login,
             LoginRequest::Rejected { reason } => {
@@ -876,6 +901,7 @@ impl Lobby {
             }
             LoginRequest::Disconnected => return Ok(()),
         };
+        //update account info
         let wall_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -898,6 +924,7 @@ impl Lobby {
         };
         login.account.save()?;
         let mut lease = LoginLease::new(self, &login, wall_time);
+        //messages for init lobby
         let messages = login.available_messages(
             &self.schemas,
             &self.templates,
@@ -931,6 +958,7 @@ impl Lobby {
         let menu_start = Instant::now();
         let mut retries = CHAT_FEATURE_RETRIES.into_iter().peekable();
         let mut browser_initialized = false;
+        //main loop
         while let Some(request) = session.receive_message_until(|transport| {
             if !lease.current() {
                 return Ok(false);
@@ -947,10 +975,32 @@ impl Lobby {
                 )?;
                 retries.next();
             }
+            //轮询聊天和自定义房间
             lease.poll_chat(transport, now)?;
             lease.poll_custom_room(transport, now)?;
             Ok(lease.current())
         })? {
+
+            dump_lobby_message(&request);
+            let raw_opcode: u64 = ((request.0 as u64) << 32) | (request.1 as u64);
+            let opcode = Opcode::from_value(raw_opcode).unwrap_or(Opcode::Unknown);
+
+            if let Some(handler) = self.router.get(&opcode) {
+                {
+                    let mut ctx = LobbyCtx { lobby: self, lease: &lease, session: &mut session ,login: &login};
+                    handler(&mut ctx, &request).expect("Lobby Event Handler");
+                }
+            } else if let Some(fallback) = self.router.get(&Opcode::Unknown) {
+                {
+                    let mut ctx = LobbyCtx { lobby: self, lease: &lease, session: &mut session ,login: &login};
+                    //Unknown message
+                    fallback(&mut ctx, &request).expect("Lobby Unknown Event Handler");
+                }
+            } else {
+                //Unknown message and no fallback handler
+                // continue;
+            }
+
             if self.chat_request(&lease, &request, &mut session)? {
                 continue;
             }
@@ -1129,7 +1179,25 @@ impl Lobby {
         Ok(())
     }
 }
-
+#[recv(ReqChatPost)]
+fn handle_chat(ctx: &mut LobbyCtx<'_, '_>, m: &LobbyMessage) -> Result<(), &'static str> {
+    let _handled = ctx.lobby.chat_request(ctx.lease, m, ctx.session).map_err(|_| "chat_request failed")?;
+    Ok(())
+}
+#[recv(ReqUxState)]
+fn handle_ux(ctx: &mut LobbyCtx<'_, '_>, m: &LobbyMessage) -> Result<(), &'static str> {
+    if let Some(ux) = crate::lobby_player_messages::UxStateRequest::read(&m) {
+        match ux.apply(&ctx.login.account) {
+            Ok(reply) => {
+                ctx.session.send(&reply).map_err(|_| "ReqUxState failed")?;
+            }
+            Err(error) => {
+                eprintln!("[lobby] ignoring invalid UX state update: {error}");
+            }
+        }
+    }
+    Ok(())
+}
 fn queue_chat<'a>(peers: impl Iterator<Item = &'a ActiveLobbyPeer>, message: LobbyMessage) {
     let message = Arc::new(message);
     for peer in peers {

@@ -294,7 +294,7 @@ impl SettingsRequest {
     }
 }
 
-/// Incoming SOCIAL_OUT UX state update (22207), e.g. dismissing the new-player
+/// Incoming SocialOut UX state update (22207), e.g. dismissing the new-player
 /// tutorial / Practice Range prompt ("don't ask again").
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UxStateRequest {

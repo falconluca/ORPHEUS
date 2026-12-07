@@ -4,8 +4,10 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read};
 use std::net::TcpStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
+use orpheus_macro::OpcodeEnum;
+use orpheus_wire::jam_codec::Value;
 use crate::jam_cipher::Jam;
 use crate::jam_codec::{Fields, Schemas};
 use crate::jam_framing::{self, FrameReader};
@@ -16,6 +18,158 @@ const KEEPALIVE: Duration = Duration::from_secs(10);
 
 /// Protocol CRC, message ID and its decoded fields.
 pub type LobbyMessage = (u32, u32, Fields);
+#[derive(OpcodeEnum)]
+#[repr(u32)]
+pub enum Crc {
+    SocialOut = 0x75d3_2ae2,
+    RankedOut = 0x17cc_bfb2,
+    Ranked =0x2372_a2e8,
+    GalleryOut = 0xb688_70b8,
+    ProgressionOut = 0x7f4f_46cb,
+    NameQuery = 0x46dc_9706,
+    Owl = 0xeb45_ad29,
+    CustomGameBrowser =  0x783e_e77a,
+    CustomGames = 0x2128_6b49,
+    Game =  0xa6e5_3896,
+    MatchLobbyOut = 0x8887_16d3,
+    MatchLobby =  0x1cfb_43cd,
+    MatchMake = 0x1c6e_c712,
+    Queue = 0xb4f8_bc62,
+}
+#[repr(u64)]
+#[derive(OpcodeEnum, Eq, Hash, PartialEq, Copy, Clone)]
+pub enum Opcode{
+    Unknown = 0,
+    ReqChatPost =make_opcode(Crc::SocialOut, 21700),
+    ReqChatGetMember = make_opcode(Crc::SocialOut, 21701),
+
+    ReqSettingsBlock78 = make_opcode(Crc::SocialOut, 22200),
+    ReqSettingsBlock108 = make_opcode(Crc::SocialOut, 22201),
+    ReqSettingsBlock10D = make_opcode(Crc::SocialOut, 22202),
+    ReqSettingsBlock120 = make_opcode(Crc::SocialOut, 22203),
+    ReqSettingsValues = make_opcode(Crc::SocialOut, 22204),
+
+    ReqCareerProfile = make_opcode(Crc::SocialOut, 22206),
+
+    ReqUxState = make_opcode(Crc::SocialOut, 22207),
+
+
+    ReqSeasonSeen = make_opcode(Crc::RankedOut, 36200),
+
+    ReqEquip = make_opcode(Crc::GalleryOut, 24500),
+
+    ReqOpenBox = make_opcode(Crc::ProgressionOut, 24201),
+    ReqPurchase = make_opcode(Crc::ProgressionOut, 24203),
+
+    ReqNameQuery = make_opcode(Crc::NameQuery, 58202),
+
+    ReqOwlLive = make_opcode(Crc::Owl, 42600),
+
+    ReqCustomGameBrowserAll = make_opcode(Crc::CustomGameBrowser, 40700),
+    ReqCustomGameBrowser1 = make_opcode(Crc::CustomGameBrowser, 40701),
+    ReqCustomGameBrowser2 = make_opcode(Crc::CustomGameBrowser, 40702),
+    ReqCustomGameBrowserFilter = make_opcode(Crc::CustomGameBrowser, 40703),
+
+    ReqCustomGameCreate = make_opcode(Crc::Game, 24000),
+    ReqCustomGameMovePlayer = make_opcode(Crc::Game, 24017),
+    ReqCustomGameSaveSettings = make_opcode(Crc::Game, 24008),
+    ReqCustomGameRename = make_opcode(Crc::Game, 24019),
+    ReqCustomGameLastSettingsPart = make_opcode(Crc::Game, 24013),
+    ReqCustomGameJoinId = make_opcode(Crc::MatchLobbyOut, 52900),
+    ReqCustomGameLeave = make_opcode(Crc::MatchLobbyOut, 52902),
+    ReqCustomGameJoinId1 = make_opcode(Crc::Game, 24001), //unknown
+    ReqCustomGameRoomAction = make_opcode(Crc::Game, 24018),
+    ReqArcade = make_opcode(Crc::MatchMake, 44100),
+}
+const fn make_opcode(crc: Crc, id: u32) -> u64 {
+    ((crc as u64) << 32) | (id as u64)
+}
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn dump_value(val: &Value, indent: usize) {
+    let pad = "  ".repeat(indent);
+    match val {
+        Value::Bool(v) => println!("{pad}Bool: {}", *v as u8),
+        Value::Unsigned(v) => println!("{pad}Unsigned: {v:#018x} ({v})"),
+        Value::Signed(v) => println!("{pad}Signed:   {v:#018x} ({v})"),
+        Value::Float32(v) => {
+            let bits = v.to_bits();
+            println!("{pad}Float32:  {bits:#010x} ({v})");
+        }
+        Value::Float64(v) => {
+            let bits = v.to_bits();
+            println!("{pad}Float64:  {bits:#018x} ({v})");
+        }
+        Value::String(s) => {
+            println!("{pad}String \"{s}\" -> [{}]", hex_bytes(s.as_bytes()));
+        }
+        Value::Blob(b) => {
+            println!("{pad}Blob [{}B]: {}", b.len(), hex_bytes(b));
+        }
+        Value::Struct(sub) => {
+            println!("{pad}Struct {{");
+            dump_fields(sub, indent + 1);
+            println!("{pad}}}");
+        }
+        Value::Array(arr) => {
+            println!("{pad}Array [{}]:", arr.len());
+            for (idx, item) in arr.iter().enumerate() {
+                println!("{pad}  [{idx}]:");
+                dump_value(item, indent + 2);
+            }
+        }
+    }
+}
+
+fn dump_fields(fields: &Fields, indent: usize) {
+    let pad = "  ".repeat(indent);
+    for (k, v) in fields {
+        println!("{pad}<{k:#04x}>:");
+        dump_value(v, indent + 1);
+    }
+}
+static DUMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn next_dump_seq() -> u64 {
+    DUMP_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+pub fn dump_lobby_message((crc, id, fields): &LobbyMessage) {
+    #[cfg(not(debug_assertions))]
+    let _ = (crc, id, fields);
+
+    #[cfg(debug_assertions)]
+    {
+        let seq = next_dump_seq();
+        let rawopcode = ((*crc as u64) << 32) | (*id as u64);
+        if let Some(opc)=Opcode::from_value(rawopcode){
+            let name = Opcode::get_name(opc.value()).unwrap_or("Unknown");
+            println!(
+                "=== [#{seq}] | {name:^25} | Fields={} ===",
+                fields.len()
+            );
+        }else {
+            match Crc::get_name(*crc as u32) {
+                Some(name) => println!(
+                    "=== [#{seq}] | CRC={name} | ID={id:#010x} | Fields={} ===",
+                    fields.len()
+                ),
+                None => println!(
+                    "=== [#{seq}] | CRC={:#010x} | ID={id:#010x} | Fields={} ===",
+                    *crc,
+                    fields.len()
+                ),
+            }
+        }
+        dump_fields(fields, 1);
+        println!("=== [#{seq}] end ===");
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
