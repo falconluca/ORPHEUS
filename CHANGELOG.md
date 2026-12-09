@@ -4,6 +4,8 @@ This log records tested changes and their acceptance status. Entries are grouped
 
 ## Unreleased
 
+- **fix(movement): stop pinning the input ACK at a stale sent correction inside an open impulse window (issue #217):** After consecutive server-driven movement abilities (Doomfist Uppercut edge bounce into Rocket Punch), a command gap inside a still-open impulse correction window left `CorrectionHistory::command_ack` capped at the last *sent* correction frame. The original client had already applied that correction, so every later packet rewound it to the stale bounce pose — the reported coordinate rollback with total hit-registration loss until the snap resynchronised both sides. The replay point now only holds at the last sent correction while a newer usable pose is still waiting to go out; in-flight protection remains the delivery layer's arrival-tracked pending correction. Pinned by the Rust-only fixture `fixtures/behavior/owner-impulse-window-gap-ack-v1.json`.
+
 ## v0.1.1 - 2026-12-07
 
 ## v0.1.0 - 2026-12-07

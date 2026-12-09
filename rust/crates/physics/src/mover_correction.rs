@@ -171,6 +171,13 @@ impl CorrectionHistory {
     /// Use the correction only if this exact candidate is in the packet under
     /// consideration. Until the first send, a usable pose already caps the ACK
     /// even when the body create or packet budget holds that pose back.
+    ///
+    /// A sent correction holds the replay point only while a newer usable pose
+    /// is still waiting to go out. Once every recorded pose at or before the
+    /// tick has been sent (a command gap inside an open impulse window), the
+    /// client already applied that correction and re-pinpointing the ACK at
+    /// its frame rewinds the client to the stale pose on every later packet.
+    /// In-flight protection is the caller's delivery-tracked pending correction.
     pub fn command_ack(
         &self,
         tick: u32,
@@ -181,8 +188,9 @@ impl CorrectionHistory {
         let replay_from = selected
             .filter(|candidate| candidate.body == self.body)
             .map(Correction::frame)
-            .max(self.corrected)
-            .or_else(|| self.snapshot_for(tick).map(|(frame, _)| frame))
+            .or_else(|| {
+                self.snapshot_for(tick).map(|(frame, _)| self.corrected.unwrap_or(frame))
+            })
             .unwrap_or(tick);
         // A fresh body can have no usable pose yet while the room clock trails
         // the input stream. Its initial pose already replaces the earlier history.

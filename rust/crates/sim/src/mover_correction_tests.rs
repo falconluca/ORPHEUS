@@ -146,8 +146,69 @@ mod tests {
             assert!(current.sent(&valid));
             assert!(!current.sent(&stale));
             assert_eq!(current.corrected(), Some(110));
-            assert_eq!(current.command_ack(130, Some(129), Some(&stale)), 112);
+            // The correction at 110 has no newer usable pose at tick 130, so
+            // the history no longer pins the ACK at it; while the packet is
+            // still in flight the delivery layer's pending correction cap
+            // (arrival tracked) keeps the wire ACK at 112.
+            assert_eq!(current.command_ack(130, Some(129), None), 129);
+            assert_eq!(current.command_ack(130, Some(129), Some(&stale)), 129);
         }
+    }
+
+    #[test]
+    fn gap_inside_an_open_impulse_window_does_not_pin_the_ack_at_the_sent_correction() {
+        // Issue #217 (Doomfist Uppercut edge bounce into Rocket Punch):
+        // consecutive movement abilities open overlapping impulse windows.
+        // When the client's command stream gaps inside such a window, no new
+        // posed frames are recorded and no newer candidate exists. The last
+        // sent correction must not keep capping the ACK at its own frame:
+        // the client already applied it, and the pin rewinds it to the stale
+        // bounce pose on every later packet (the reported rollback).
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/behavior/owner-impulse-window-gap-ack-v1.json"
+        ))
+        .unwrap();
+        assert_eq!(fixture["schema_version"], 1);
+        assert_eq!(fixture["evidence"], "synthetic-rust");
+        let input = &fixture["input"];
+        let expected = &fixture["expected"];
+        let impulse_frame = u32::try_from(input["impulse_frame"].as_u64().unwrap()).unwrap();
+        let quanta = u32::try_from(input["frame_quanta_us"].as_u64().unwrap()).unwrap();
+        let posed_frames = u32::try_from(input["posed_frames"].as_u64().unwrap()).unwrap();
+        let gap_tick = u32::try_from(input["gap_tick"].as_u64().unwrap()).unwrap();
+        let last_pose = impulse_frame + posed_frames - 1;
+        let window: (u32, u32) = (
+            u32::try_from(expected["impulse_window"][0].as_u64().unwrap()).unwrap(),
+            u32::try_from(expected["impulse_window"][1].as_u64().unwrap()).unwrap(),
+        );
+        let tail = u32::try_from(input["window_tail_frames"].as_u64().unwrap()).unwrap();
+        assert_eq!((window.1 - window.0, window.0), (tail, impulse_frame));
+
+        let mut history = CorrectionHistory::new(ENTITY, 1);
+        history.swept_motion(impulse_frame, quanta);
+        assert_eq!(history.impulse_correction(), Some(window));
+        for frame in impulse_frame..=last_pose {
+            assert!(history.record(pose(frame)));
+        }
+        let correction = history
+            .candidate_with_hero(last_pose, true, false)
+            .unwrap();
+        assert_eq!(
+            correction.frame(),
+            u32::try_from(expected["sent_correction_frame"].as_u64().unwrap()).unwrap()
+        );
+        assert!(history.sent(&correction));
+        assert_eq!(history.impulse_correction(), Some(window));
+
+        // The command stream gaps while the room tick keeps advancing far
+        // past the delivered correction and its still-open window tail.
+        assert!(history.candidate_with_hero(gap_tick, true, false).is_none());
+        assert!(expected["gap_candidate"].is_null());
+        assert_eq!(history.command_ack(gap_tick, None, None), gap_tick);
+        assert_eq!(
+            history.command_ack(gap_tick, Some(gap_tick), None),
+            u32::try_from(expected["ack_after_gap"].as_u64().unwrap()).unwrap()
+        );
     }
 
     #[test]

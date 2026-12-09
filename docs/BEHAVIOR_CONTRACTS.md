@@ -136,6 +136,8 @@ The [owner actor contact fixture](../fixtures/behavior/owner-actor-contact-v1.js
 
 The [blocked sweep correction fixture](../fixtures/behavior/owner-blocked-sweep-correction-v1.json) checks owner correction when a hostile capsule clips a scripted sweep and the resulting position rounds back to its starting coordinate. It exercises the outbound movement record with and without a body script.
 
+The Rust-only [impulse window gap ACK fixture](../fixtures/behavior/owner-impulse-window-gap-ack-v1.json) pins the input ACK after a server-driven motion correction inside a still-open impulse window. Once the command stream gaps and every eligible pose has been sent, the ACK advances with the room tick instead of pinning at the last sent correction, which rewound the original client to a stale pose after consecutive Doomfist movement abilities (issue #217). In-flight protection stays with the delivery layer's arrival-tracked pending correction.
+
 The [continuous movement stop fixture](../fixtures/behavior/owner-continuous-motion-stop-v1.json) faults the movement runtime after the first pose of a recovered batch. Subsequent poses release the continuous destination and speed override while retaining committed momentum and a queued external impulse.
 
 The [owner stun input fixture](../fixtures/behavior/owner-stun-input-gate-v1.json) covers suppressed movement and action buttons in a recovered batch, owner corrections for blocked steering, and external impulses queued on either side of the stun. Releasing the stun does not replay the suppressed controls into subsequent missing poses.

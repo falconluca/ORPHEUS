@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "case_id": "movement.owner-impulse-window-gap-ack.v1",
+  "evidence": "synthetic-rust",
+  "notes": "Issue #217: consecutive server-driven movement abilities (Doomfist Uppercut edge bounce into Rocket Punch) open impulse correction windows. A command gap inside an open window must not pin the input ACK at the last sent correction: the client already applied that correction and re-sending the pin rewinds it to the stale pose on every later packet. In-flight protection stays with the delivery layer's arrival-tracked pending correction.",
+  "input": {
+    "impulse_frame": 1000,
+    "frame_quanta_us": 16000,
+    "window_tail_frames": 15,
+    "posed_frames": 6,
+    "gap_tick": 1060
+  },
+  "expected": {
+    "impulse_window": [1000, 1015],
+    "sent_correction_frame": 1005,
+    "gap_candidate": null,
+    "ack_after_gap": 1060
+  }
+}
