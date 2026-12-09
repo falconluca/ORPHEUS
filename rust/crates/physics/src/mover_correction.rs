@@ -189,7 +189,8 @@ impl CorrectionHistory {
             .filter(|candidate| candidate.body == self.body)
             .map(Correction::frame)
             .or_else(|| {
-                self.snapshot_for(tick).map(|(frame, _)| self.corrected.unwrap_or(frame))
+                self.snapshot_for(tick)
+                    .map(|(frame, _)| self.corrected.unwrap_or(frame))
             })
             .unwrap_or(tick);
         // A fresh body can have no usable pose yet while the room clock trails

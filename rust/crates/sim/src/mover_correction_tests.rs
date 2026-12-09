@@ -190,9 +190,7 @@ mod tests {
         for frame in impulse_frame..=last_pose {
             assert!(history.record(pose(frame)));
         }
-        let correction = history
-            .candidate_with_hero(last_pose, true, false)
-            .unwrap();
+        let correction = history.candidate_with_hero(last_pose, true, false).unwrap();
         assert_eq!(
             correction.frame(),
             u32::try_from(expected["sent_correction_frame"].as_u64().unwrap()).unwrap()
